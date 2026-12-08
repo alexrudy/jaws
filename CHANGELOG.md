@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Post-quantum signatures with ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9964), including `AKP` JSON Web Keys, behind the new `ml-dsa` feature.
+
 ## [3.0.0-rc1](https://github.com/alexrudy/jaws/compare/v2.1.2...v3.0.0-rc1) - 2026-11-22
 
 - JWK Sets can validate tokens by ID, by guessing, or by ID with a guess fallback.

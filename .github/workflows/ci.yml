@@ -43,6 +43,8 @@ jobs:
           - "--no-default-features --features fmt"
           - "--no-default-features --features fmt,ecdsa,p256,p384,p521"
           - "--no-default-features --features fmt,rsa"
+          - "--features ml-dsa"
+          - "--no-default-features --features ml-dsa"
         toolchain:
           - stable
     steps:

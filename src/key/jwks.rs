@@ -372,7 +372,15 @@ impl<K> Deref for JwkSet<K> {
     }
 }
 
-#[cfg(all(test, any(feature = "hmac", feature = "rsa", feature = "ecdsa")))]
+#[cfg(all(
+    test,
+    any(
+        feature = "hmac",
+        feature = "rsa",
+        feature = "ecdsa",
+        feature = "ml-dsa"
+    )
+))]
 mod roundtrip_tests {
     use super::*;
 
@@ -560,7 +568,15 @@ mod roundtrip_tests {
     }
 }
 
-#[cfg(all(test, any(feature = "hmac", feature = "rsa", feature = "ecdsa")))]
+#[cfg(all(
+    test,
+    any(
+        feature = "hmac",
+        feature = "rsa",
+        feature = "ecdsa",
+        feature = "ml-dsa"
+    )
+))]
 mod verify_tests {
     use super::*;
 

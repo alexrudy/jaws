@@ -22,11 +22,26 @@ mod restricted;
 #[cfg(test)]
 pub(crate) mod fixtures;
 
-#[cfg(all(test, any(feature = "hmac", feature = "rsa", feature = "ecdsa")))]
+#[cfg(all(
+    test,
+    any(
+        feature = "hmac",
+        feature = "rsa",
+        feature = "ecdsa",
+        feature = "ml-dsa"
+    )
+))]
 mod web_key_tests;
 
 use crate::{SignatureBytes, TokenSigner, TokenVerifier, algorithms::AlgorithmIdentifier};
 
+#[cfg(any(
+    feature = "hmac",
+    feature = "rsa",
+    feature = "ecdsa",
+    feature = "ml-dsa"
+))]
+pub(crate) use self::jwk::FromFamilyKey;
 pub use self::jwk::{PrivateWebKey, PublicWebKey, SigningWebKey, VerifyingWebKey};
 pub use self::jwks::{JWKSetVerifyError, JWKSetVerifyErrorKind, JwkSet, VerifyJWKSet};
 pub use self::restricted::{Restricted, RestrictedAlgorithmError};
@@ -96,6 +111,9 @@ pub enum KeyType {
 
     /// Octet Pairs
     OctetPairs,
+
+    /// Algorithm Key Pair, used by post-quantum algorithms.
+    AlgorithmKeyPair,
 }
 
 impl fmt::Display for KeyType {
@@ -130,6 +148,7 @@ impl FromStr for KeyType {
             "RSA" => Ok(KeyType::Rsa),
             "EC" => Ok(KeyType::EllipticCurve),
             "OKP" => Ok(KeyType::OctetPairs),
+            "AKP" => Ok(KeyType::AlgorithmKeyPair),
             _ => Err(UnknownKeyType(s.to_owned())),
         }
     }
@@ -159,6 +178,7 @@ impl KeyType {
             KeyType::Rsa => cfg!(feature = "rsa"),
             KeyType::EllipticCurve => cfg!(feature = "ecdsa"),
             KeyType::OctetPairs => cfg!(feature = "ed25519"),
+            KeyType::AlgorithmKeyPair => cfg!(feature = "ml-dsa"),
         }
     }
 
@@ -169,6 +189,7 @@ impl KeyType {
             KeyType::Rsa => "RSA",
             KeyType::EllipticCurve => "EC",
             KeyType::OctetPairs => "OKP",
+            KeyType::AlgorithmKeyPair => "AKP",
         }
     }
 
@@ -197,6 +218,12 @@ impl KeyType {
                     | AlgorithmIdentifier::ES512
             ),
             KeyType::OctetPairs => matches!(alg, AlgorithmIdentifier::EdDSA),
+            KeyType::AlgorithmKeyPair => matches!(
+                alg,
+                AlgorithmIdentifier::MlDsa44
+                    | AlgorithmIdentifier::MlDsa65
+                    | AlgorithmIdentifier::MlDsa87
+            ),
         }
     }
 }
@@ -269,13 +296,13 @@ where
 /// JWK members which hold secret key material, for any key type.
 ///
 /// These are never printed by the [`Debug`](fmt::Debug) implementation of [`Parameters`].
-const SECRET_MEMBERS: &[&str] = &["d", "p", "q", "dp", "dq", "qi", "oth", "k"];
+const SECRET_MEMBERS: &[&str] = &["d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"];
 
 /// A map of parameters to be serialized in the JWK.
 ///
 /// Parameters can hold private key material. The [`Debug`](fmt::Debug) implementation
 /// redacts the members which are secret for any key type (`d`, `p`, `q`, `dp`, `dq`,
-/// `qi`, `oth` and `k`).
+/// `qi`, `oth`, `k` and `priv`).
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Parameters(BTreeMap<String, serde_json::Value>);
@@ -581,6 +608,7 @@ fn thumbprint_members(key_type: &str) -> Option<&'static [&'static str]> {
         "RSA" => Some(&["e", "n"]),
         "EC" => Some(&["crv", "x", "y"]),
         "OKP" => Some(&["crv", "x"]),
+        "AKP" => Some(&["alg", "pub"]),
         _ => None,
     }
 }
@@ -630,10 +658,10 @@ where
     /// Compute the thumbprint of a JWK, as defined by [RFC 7638][RFC7638].
     ///
     /// Only the members which are required for the key type are hashed (`k` for
-    /// `oct`, `e` and `n` for `RSA`, `crv`, `x` and `y` for `EC`, and `crv` and `x`
-    /// for `OKP`), along with `kty`. Any other member, such as `kid`, `alg` or
-    /// the private members of a private key, does not affect the thumbprint. A
-    /// public key and its private key therefore have the same thumbprint.
+    /// `oct`, `e` and `n` for `RSA`, `crv`, `x` and `y` for `EC`, `crv` and `x`
+    /// for `OKP`, and `alg` and `pub` for `AKP`), along with `kty`. Any other member,
+    /// such as `kid` or the private members of a private key, does not affect the
+    /// thumbprint. A public key and its private key therefore have the same thumbprint.
     ///
     /// [RFC7638]: https://tools.ietf.org/html/rfc7638
     pub fn from_jwk(jwk: &JsonWebKey) -> Result<Self, JsonWebKeyError> {
@@ -781,11 +809,12 @@ mod test {
     use crate::algorithms::ALL_ALGORITHMS;
     use serde_json::json;
 
-    const KEY_TYPES: [(KeyType, &str); 4] = [
+    const KEY_TYPES: [(KeyType, &str); 5] = [
         (KeyType::Octet, "oct"),
         (KeyType::Rsa, "RSA"),
         (KeyType::EllipticCurve, "EC"),
         (KeyType::OctetPairs, "OKP"),
+        (KeyType::AlgorithmKeyPair, "AKP"),
     ];
 
     #[test]
@@ -934,7 +963,12 @@ mod test {
         assert!(serde_json::from_value::<Parameters>(json!([1, 2])).is_err());
     }
 
-    #[cfg(any(feature = "hmac", feature = "rsa", feature = "ecdsa"))]
+    #[cfg(any(
+        feature = "hmac",
+        feature = "rsa",
+        feature = "ecdsa",
+        feature = "ml-dsa"
+    ))]
     #[test]
     fn json_web_key_serde_roundtrip() {
         for f in fixtures::private_keys() {
@@ -961,7 +995,12 @@ mod test {
         }
     }
 
-    #[cfg(any(feature = "hmac", feature = "rsa", feature = "ecdsa"))]
+    #[cfg(any(
+        feature = "hmac",
+        feature = "rsa",
+        feature = "ecdsa",
+        feature = "ml-dsa"
+    ))]
     #[test]
     fn json_web_key_build_public_drops_private_members() {
         for f in fixtures::private_keys()
@@ -1157,7 +1196,12 @@ mod test {
             );
         }
 
-        #[cfg(any(feature = "hmac", feature = "rsa", feature = "ecdsa"))]
+        #[cfg(any(
+            feature = "hmac",
+            feature = "rsa",
+            feature = "ecdsa",
+            feature = "ml-dsa"
+        ))]
         #[test]
         fn private_and_public_keys_share_a_thumbprint() {
             for f in fixtures::private_keys() {
@@ -1171,7 +1215,12 @@ mod test {
             }
         }
 
-        #[cfg(any(feature = "hmac", feature = "rsa", feature = "ecdsa"))]
+        #[cfg(any(
+            feature = "hmac",
+            feature = "rsa",
+            feature = "ecdsa",
+            feature = "ml-dsa"
+        ))]
         #[test]
         fn algorithm_specific_keys_share_a_thumbprint() {
             // `alg` is part of the JWK for signing and verifying keys, but not the thumbprint.
@@ -1197,7 +1246,12 @@ mod test {
             }
         }
 
-        #[cfg(any(feature = "hmac", feature = "rsa", feature = "ecdsa"))]
+        #[cfg(any(
+            feature = "hmac",
+            feature = "rsa",
+            feature = "ecdsa",
+            feature = "ml-dsa"
+        ))]
         #[test]
         fn different_keys_have_different_thumbprints() {
             let keys = fixtures::private_keys();

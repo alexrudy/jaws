@@ -19,6 +19,7 @@
 //! which is a wrapper around the [`digest::Output`] type from the [`digest`](https://crates.io/crates/digest)
 //! crate, but which provides the appropriate signature encoding behavior.
 
+use crate::key::FromFamilyKey;
 use std::{marker::PhantomData, ops::Deref};
 
 use base64ct::Encoding;
@@ -328,6 +329,29 @@ where
             self, header, payload, signature,
         )?;
         Ok(signature.to_bytes().as_ref().into())
+    }
+}
+
+impl<D> From<Hmac<D>> for crate::key::PrivateWebKey {
+    fn from(key: Hmac<D>) -> Self {
+        Self::HMac(key.into())
+    }
+}
+
+impl<D> From<Hmac<D>> for crate::key::PublicWebKey {
+    fn from(key: Hmac<D>) -> Self {
+        Self::HMac(key.into())
+    }
+}
+
+/// Any HMAC key can be used with any digest.
+impl<D> FromFamilyKey<HmacKey> for Hmac<D> {
+    fn accepts(_: &HmacKey) -> bool {
+        true
+    }
+
+    fn from_family_key(key: HmacKey) -> Option<Self> {
+        Some(key.into())
     }
 }
 

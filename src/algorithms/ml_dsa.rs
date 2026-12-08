@@ -52,6 +52,7 @@
 //! [FIPS204]: https://csrc.nist.gov/pubs/fips/204/final
 //! [RFC9964]: https://www.rfc-editor.org/rfc/rfc9964
 
+use crate::key::FromFamilyKey;
 use ::ml_dsa::{EncodedVerifyingKey, MlDsaParams, Seed, Signature};
 use ::signature::{Keypair, MultipartSigner, MultipartVerifier, SignatureEncoding};
 use base64ct::{Base64UrlUnpadded as Base64Url, Encoding};
@@ -64,13 +65,39 @@ use crate::key::{DeserializeJWK, JWKeyType, JsonWebKeyError, KeyType, Parameters
 use super::{AlgorithmIdentifier, JsonWebAlgorithm, SignatureBytes, TokenSigner, TokenVerifier};
 
 macro_rules! ml_dsa_algorithm {
-    ($alg:ident, $params:ty) => {
+    ($alg:ident, $params:ident) => {
         impl JsonWebAlgorithm for ::ml_dsa::SigningKey<$params> {
             const IDENTIFIER: AlgorithmIdentifier = AlgorithmIdentifier::$alg;
         }
 
         impl JsonWebAlgorithm for ::ml_dsa::VerifyingKey<$params> {
             const IDENTIFIER: AlgorithmIdentifier = AlgorithmIdentifier::$alg;
+        }
+
+        impl FromFamilyKey<SigningKey> for ::ml_dsa::SigningKey<$params> {
+            fn accepts(key: &SigningKey) -> bool {
+                matches!(key, SigningKey::$params(_))
+            }
+
+            fn from_family_key(key: SigningKey) -> Option<Self> {
+                match key {
+                    SigningKey::$params(key) => Some(key),
+                    _ => None,
+                }
+            }
+        }
+
+        impl FromFamilyKey<VerifyingKey> for ::ml_dsa::VerifyingKey<$params> {
+            fn accepts(key: &VerifyingKey) -> bool {
+                matches!(key, VerifyingKey::$params(_))
+            }
+
+            fn from_family_key(key: VerifyingKey) -> Option<Self> {
+                match key {
+                    VerifyingKey::$params(key) => Some(key),
+                    _ => None,
+                }
+            }
         }
     };
 }
@@ -346,6 +373,26 @@ impl SigningKey {
             Self::MlDsa65(key) => VerifyingKey::MlDsa65(key.verifying_key()),
             Self::MlDsa87(key) => VerifyingKey::MlDsa87(key.verifying_key()),
         }
+    }
+}
+
+impl<P> From<::ml_dsa::SigningKey<P>> for crate::key::PrivateWebKey
+where
+    P: MlDsaParams,
+    SigningKey: From<::ml_dsa::SigningKey<P>>,
+{
+    fn from(key: ::ml_dsa::SigningKey<P>) -> Self {
+        Self::MlDsa(key.into())
+    }
+}
+
+impl<P> From<::ml_dsa::VerifyingKey<P>> for crate::key::PublicWebKey
+where
+    P: MlDsaParams,
+    VerifyingKey: From<::ml_dsa::VerifyingKey<P>>,
+{
+    fn from(key: ::ml_dsa::VerifyingKey<P>) -> Self {
+        Self::MlDsa(key.into())
     }
 }
 

@@ -111,6 +111,7 @@ pub use p521::NistP521;
 use signature::SignatureEncoding;
 
 use crate::key::DeserializeJWK;
+use crate::key::FromFamilyKey;
 use crate::key::JWKeyType;
 use crate::key::JsonWebKeyError;
 use crate::key::KeyType;
@@ -341,7 +342,7 @@ where
 }
 
 macro_rules! jose_ecdsa_algorithm {
-    ($alg:ident, $curve:ty, $name:literal) => {
+    ($alg:ident, $curve:ty, $name:literal, $variant:ident) => {
         $crate::algorithms::jose_algorithm!(
             $alg,
             ecdsa::SigningKey<$curve>,
@@ -349,6 +350,34 @@ macro_rules! jose_ecdsa_algorithm {
             <$curve as ::ecdsa::DigestAlgorithm>::Digest,
             ::ecdsa::Signature<$curve>
         );
+
+        impl FromFamilyKey<SigningKey> for ::ecdsa::SigningKey<$curve> {
+            fn accepts(key: &SigningKey) -> bool {
+                matches!(key, SigningKey::$variant(_))
+            }
+
+            fn from_family_key(key: SigningKey) -> Option<Self> {
+                match key {
+                    SigningKey::$variant(key) => Some(key),
+                    #[allow(unreachable_patterns)]
+                    _ => None,
+                }
+            }
+        }
+
+        impl FromFamilyKey<VerifyingKey> for ::ecdsa::VerifyingKey<$curve> {
+            fn accepts(key: &VerifyingKey) -> bool {
+                matches!(key, VerifyingKey::$variant(_))
+            }
+
+            fn from_family_key(key: VerifyingKey) -> Option<Self> {
+                match key {
+                    VerifyingKey::$variant(key) => Some(key),
+                    #[allow(unreachable_patterns)]
+                    _ => None,
+                }
+            }
+        }
 
         impl JwkCurve for $curve {
             const CRV: &'static str = $name;
@@ -381,14 +410,34 @@ where
     }
 }
 
+impl<C> From<::ecdsa::SigningKey<C>> for crate::key::PrivateWebKey
+where
+    C: EcdsaCurve + CurveArithmetic,
+    SigningKey: From<::ecdsa::SigningKey<C>>,
+{
+    fn from(key: ::ecdsa::SigningKey<C>) -> Self {
+        Self::EcDsa(key.into())
+    }
+}
+
+impl<C> From<::ecdsa::VerifyingKey<C>> for crate::key::PublicWebKey
+where
+    C: EcdsaCurve + CurveArithmetic,
+    VerifyingKey: From<::ecdsa::VerifyingKey<C>>,
+{
+    fn from(key: ::ecdsa::VerifyingKey<C>) -> Self {
+        Self::EcDsa(key.into())
+    }
+}
+
 #[cfg(feature = "p256")]
-jose_ecdsa_algorithm!(ES256, NistP256, "P-256");
+jose_ecdsa_algorithm!(ES256, NistP256, "P-256", P256);
 
 #[cfg(feature = "p384")]
-jose_ecdsa_algorithm!(ES384, NistP384, "P-384");
+jose_ecdsa_algorithm!(ES384, NistP384, "P-384", P384);
 
 #[cfg(feature = "p521")]
-jose_ecdsa_algorithm!(ES512, NistP521, "P-521");
+jose_ecdsa_algorithm!(ES512, NistP521, "P-521", P521);
 
 /// Represents an ECDSA signing key for use with JWE.
 #[derive(Debug, Clone, PartialEq, Eq)]

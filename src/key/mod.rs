@@ -35,6 +35,13 @@ mod web_key_tests;
 
 use crate::{SignatureBytes, TokenSigner, TokenVerifier, algorithms::AlgorithmIdentifier};
 
+#[cfg(any(
+    feature = "hmac",
+    feature = "rsa",
+    feature = "ecdsa",
+    feature = "ml-dsa"
+))]
+pub(crate) use self::jwk::FromFamilyKey;
 pub use self::jwk::{PrivateWebKey, PublicWebKey, SigningWebKey, VerifyingWebKey};
 pub use self::jwks::{JWKSetVerifyError, JWKSetVerifyErrorKind, JwkSet, VerifyJWKSet};
 pub use self::restricted::{Restricted, RestrictedAlgorithmError};

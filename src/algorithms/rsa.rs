@@ -16,6 +16,7 @@
 //!
 //! Use [rsa::pss::BlindedSigningKey] to sign tokens, and [rsa::pss::VerifyingKey] to verify tokens.
 
+use crate::key::FromFamilyKey;
 use base64ct::{Base64UrlUnpadded, Encoding};
 use pkcs8::AssociatedOid;
 use rsa::BoxedUint;
@@ -438,6 +439,106 @@ where
             &signature,
         )?;
         Ok(signature)
+    }
+}
+
+impl<D> From<rsa::pkcs1v15::SigningKey<D>> for crate::key::PrivateWebKey
+where
+    D: digest::Digest,
+{
+    fn from(key: rsa::pkcs1v15::SigningKey<D>) -> Self {
+        Self::Rsa(rsa::PrivateKey::from(key))
+    }
+}
+
+/// Any RSA key can be used with any digest.
+impl<D> FromFamilyKey<rsa::PrivateKey> for rsa::pkcs1v15::SigningKey<D>
+where
+    D: digest::Digest,
+    Self: From<rsa::PrivateKey>,
+{
+    fn accepts(_: &rsa::PrivateKey) -> bool {
+        true
+    }
+
+    fn from_family_key(key: rsa::PrivateKey) -> Option<Self> {
+        Some(key.into())
+    }
+}
+
+impl<D> From<rsa::pkcs1v15::VerifyingKey<D>> for crate::key::PublicWebKey
+where
+    D: digest::Digest,
+{
+    fn from(key: rsa::pkcs1v15::VerifyingKey<D>) -> Self {
+        Self::Rsa(rsa::PublicKey::from(key))
+    }
+}
+
+/// Any RSA key can be used with any digest.
+impl<D> FromFamilyKey<rsa::PublicKey> for rsa::pkcs1v15::VerifyingKey<D>
+where
+    D: digest::Digest,
+    Self: From<rsa::PublicKey>,
+{
+    fn accepts(_: &rsa::PublicKey) -> bool {
+        true
+    }
+
+    fn from_family_key(key: rsa::PublicKey) -> Option<Self> {
+        Some(key.into())
+    }
+}
+
+#[cfg(feature = "pss")]
+impl<D> From<rsa::pss::SigningKey<D>> for crate::key::PrivateWebKey
+where
+    D: digest::Digest,
+{
+    fn from(key: rsa::pss::SigningKey<D>) -> Self {
+        Self::Rsa(rsa::PrivateKey::from(key))
+    }
+}
+
+/// Any RSA key can be used with any digest.
+#[cfg(feature = "pss")]
+impl<D> FromFamilyKey<rsa::PrivateKey> for rsa::pss::SigningKey<D>
+where
+    D: digest::Digest,
+    Self: From<rsa::PrivateKey>,
+{
+    fn accepts(_: &rsa::PrivateKey) -> bool {
+        true
+    }
+
+    fn from_family_key(key: rsa::PrivateKey) -> Option<Self> {
+        Some(key.into())
+    }
+}
+
+#[cfg(feature = "pss")]
+impl<D> From<rsa::pss::VerifyingKey<D>> for crate::key::PublicWebKey
+where
+    D: digest::Digest,
+{
+    fn from(key: rsa::pss::VerifyingKey<D>) -> Self {
+        Self::Rsa(rsa::PublicKey::from(key))
+    }
+}
+
+/// Any RSA key can be used with any digest.
+#[cfg(feature = "pss")]
+impl<D> FromFamilyKey<rsa::PublicKey> for rsa::pss::VerifyingKey<D>
+where
+    D: digest::Digest,
+    Self: From<rsa::PublicKey>,
+{
+    fn accepts(_: &rsa::PublicKey) -> bool {
+        true
+    }
+
+    fn from_family_key(key: rsa::PublicKey) -> Option<Self> {
+        Some(key.into())
     }
 }
 

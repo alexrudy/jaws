@@ -28,6 +28,7 @@ digest = { version = "0.11" }
 ecdsa = { version = "0.17", features = ["der"], optional = true }
 hmac = { version = "0.13", optional = true }
 jiff = { version = "1", optional = true }
+ml-dsa = { version = "0.1.2", features = ["pkcs8", "zeroize"], optional = true }
 p256 = { version = "0.14", features = ["ecdsa"], optional = true }
 p384 = { version = "0.14", features = ["ecdsa"], optional = true }
 p521 = { version = "0.14", features = ["ecdsa"], optional = true }
@@ -68,6 +69,7 @@ p521 = ["dep:p521", "ecdsa"]
 spki = ["dep:spki"]
 der = ["dep:der"]
 ed25519 = []
+ml-dsa = ["dep:ml-dsa"]
 none = []
 claims = ["dep:jiff"]
 

@@ -6,7 +6,12 @@
 
 // Without any key feature there are no keys to build, and some helpers go unused.
 #![cfg_attr(
-    not(any(feature = "hmac", feature = "rsa", feature = "ecdsa")),
+    not(any(
+        feature = "hmac",
+        feature = "rsa",
+        feature = "ecdsa",
+        feature = "ml-dsa"
+    )),
     allow(dead_code)
 )]
 
@@ -17,15 +22,25 @@ use crate::algorithms::AlgorithmIdentifier as Alg;
 use super::{PrivateWebKey, PublicWebKey};
 
 /// A JWS header (base64url) used when signing in tests.
-#[cfg(any(feature = "hmac", feature = "rsa", feature = "ecdsa"))]
+#[cfg(any(
+    feature = "hmac",
+    feature = "rsa",
+    feature = "ecdsa",
+    feature = "ml-dsa"
+))]
 pub(crate) const HEADER: &str = "eyJhbGciOiJSUzI1NiJ9";
 
 /// A JWS payload (base64url) used when signing in tests.
-#[cfg(any(feature = "hmac", feature = "rsa", feature = "ecdsa"))]
+#[cfg(any(
+    feature = "hmac",
+    feature = "rsa",
+    feature = "ecdsa",
+    feature = "ml-dsa"
+))]
 pub(crate) const PAYLOAD: &str = "eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ";
 
 /// Members of a JWK which only appear in private keys.
-pub(crate) const PRIVATE_MEMBERS: &[&str] = &["d", "p", "q", "dp", "dq", "qi"];
+pub(crate) const PRIVATE_MEMBERS: &[&str] = &["d", "p", "q", "dp", "dq", "qi", "priv"];
 
 /// The JWK from RFC 7515, appendix A.1: an HMAC key.
 ///
@@ -160,6 +175,30 @@ pub(crate) fn private_keys() -> Vec<Fixture> {
         kty: "EC",
         key: ec_p521().into(),
         algorithms: vec![Alg::ES512],
+    });
+
+    #[cfg(feature = "ml-dsa")]
+    keys.push(Fixture {
+        label: "ml-dsa-44",
+        kty: "AKP",
+        key: ::ml_dsa::SigningKey::<::ml_dsa::MlDsa44>::from_seed(&[44u8; 32].into()).into(),
+        algorithms: vec![Alg::MlDsa44],
+    });
+
+    #[cfg(feature = "ml-dsa")]
+    keys.push(Fixture {
+        label: "ml-dsa-65",
+        kty: "AKP",
+        key: ::ml_dsa::SigningKey::<::ml_dsa::MlDsa65>::from_seed(&[65u8; 32].into()).into(),
+        algorithms: vec![Alg::MlDsa65],
+    });
+
+    #[cfg(feature = "ml-dsa")]
+    keys.push(Fixture {
+        label: "ml-dsa-87",
+        kty: "AKP",
+        key: ::ml_dsa::SigningKey::<::ml_dsa::MlDsa87>::from_seed(&[87u8; 32].into()).into(),
+        algorithms: vec![Alg::MlDsa87],
     });
 
     keys

@@ -71,6 +71,8 @@ pub mod crypto {
     pub use digest;
     #[cfg(feature = "ecdsa")]
     pub use ecdsa;
+    #[cfg(feature = "ml-dsa")]
+    pub use ml_dsa;
     #[cfg(feature = "p256")]
     pub use p256;
     #[cfg(feature = "p384")]

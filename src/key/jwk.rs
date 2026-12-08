@@ -11,6 +11,8 @@ use crate::algorithms::RandomizedTokenSigner;
 use crate::algorithms::ecdsa::{SigningKey, VerifyingKey};
 #[cfg(feature = "hmac")]
 use crate::algorithms::hmac::{Hmac, HmacKey};
+#[cfg(feature = "ml-dsa")]
+use crate::algorithms::ml_dsa::{MlDsa44, MlDsa65, MlDsa87};
 #[cfg(feature = "none")]
 use crate::algorithms::none::NoneAlgorithm;
 use crate::{
@@ -42,6 +44,11 @@ pub enum PrivateWebKey {
     #[serde(rename = "EC")]
     /// ECDSA Key
     EcDsa(#[serde(with = "self::serde_keys")] crate::algorithms::ecdsa::SigningKey),
+
+    #[cfg(feature = "ml-dsa")]
+    #[serde(rename = "AKP")]
+    /// ML-DSA Key
+    MlDsa(#[serde(with = "self::serde_keys")] crate::algorithms::ml_dsa::SigningKey),
 
     #[cfg(feature = "ed25519")]
     /// EdDSA using Ed25519
@@ -117,6 +124,34 @@ impl From<ecdsa::SigningKey<p521::NistP521>> for PrivateWebKey {
     }
 }
 
+#[cfg(feature = "ml-dsa")]
+impl From<crate::algorithms::ml_dsa::SigningKey> for PrivateWebKey {
+    fn from(key: crate::algorithms::ml_dsa::SigningKey) -> Self {
+        PrivateWebKey::MlDsa(key)
+    }
+}
+
+#[cfg(feature = "ml-dsa")]
+impl From<::ml_dsa::SigningKey<MlDsa44>> for PrivateWebKey {
+    fn from(key: ::ml_dsa::SigningKey<MlDsa44>) -> Self {
+        PrivateWebKey::MlDsa(key.into())
+    }
+}
+
+#[cfg(feature = "ml-dsa")]
+impl From<::ml_dsa::SigningKey<MlDsa65>> for PrivateWebKey {
+    fn from(key: ::ml_dsa::SigningKey<MlDsa65>) -> Self {
+        PrivateWebKey::MlDsa(key.into())
+    }
+}
+
+#[cfg(feature = "ml-dsa")]
+impl From<::ml_dsa::SigningKey<MlDsa87>> for PrivateWebKey {
+    fn from(key: ::ml_dsa::SigningKey<MlDsa87>) -> Self {
+        PrivateWebKey::MlDsa(key.into())
+    }
+}
+
 impl IntoSigningKey for PrivateWebKey {
     type Key = SigningWebKey;
 
@@ -148,6 +183,21 @@ impl IntoSigningKey for PrivateWebKey {
             (Self::Rsa(_), AlgorithmIdentifier::PS512) => true,
             #[cfg(feature = "ed25519")]
             (Self::EdDSA, AlgorithmIdentifier::EdDSA) => true,
+            #[cfg(feature = "ml-dsa")]
+            (
+                Self::MlDsa(crate::algorithms::ml_dsa::SigningKey::MlDsa44(_)),
+                AlgorithmIdentifier::MlDsa44,
+            ) => true,
+            #[cfg(feature = "ml-dsa")]
+            (
+                Self::MlDsa(crate::algorithms::ml_dsa::SigningKey::MlDsa65(_)),
+                AlgorithmIdentifier::MlDsa65,
+            ) => true,
+            #[cfg(feature = "ml-dsa")]
+            (
+                Self::MlDsa(crate::algorithms::ml_dsa::SigningKey::MlDsa87(_)),
+                AlgorithmIdentifier::MlDsa87,
+            ) => true,
             _ => false,
         }
     }
@@ -188,6 +238,21 @@ impl IntoSigningKey for PrivateWebKey {
             #[cfg(feature = "pss")]
             (Self::Rsa(k), AlgorithmIdentifier::PS512) => Ok(SigningWebKey::PS512(k.into())),
 
+            #[cfg(feature = "ml-dsa")]
+            (
+                Self::MlDsa(crate::algorithms::ml_dsa::SigningKey::MlDsa44(k)),
+                AlgorithmIdentifier::MlDsa44,
+            ) => Ok(SigningWebKey::MlDsa44(k)),
+            #[cfg(feature = "ml-dsa")]
+            (
+                Self::MlDsa(crate::algorithms::ml_dsa::SigningKey::MlDsa65(k)),
+                AlgorithmIdentifier::MlDsa65,
+            ) => Ok(SigningWebKey::MlDsa65(k)),
+            #[cfg(feature = "ml-dsa")]
+            (
+                Self::MlDsa(crate::algorithms::ml_dsa::SigningKey::MlDsa87(k)),
+                AlgorithmIdentifier::MlDsa87,
+            ) => Ok(SigningWebKey::MlDsa87(k)),
             #[allow(unreachable_patterns)]
             (_, alg) => Err(alg.into()),
         }
@@ -205,6 +270,8 @@ impl Keypair for PrivateWebKey {
             Self::Rsa(rsa) => PublicWebKey::Rsa(rsa.to_public_key()),
             #[cfg(feature = "ecdsa")]
             Self::EcDsa(ecdsa) => PublicWebKey::EcDsa(ecdsa.verifying_key().clone()),
+            #[cfg(feature = "ml-dsa")]
+            Self::MlDsa(key) => PublicWebKey::MlDsa(key.verifying_key()),
             #[cfg(feature = "ed25519")]
             Self::EdDSA => PublicWebKey::EdDSA,
             #[allow(unreachable_patterns)]
@@ -222,6 +289,8 @@ impl DynJwkKeyType for PrivateWebKey {
             Self::Rsa(_) => KeyType::Rsa,
             #[cfg(feature = "ecdsa")]
             Self::EcDsa(_) => KeyType::EllipticCurve,
+            #[cfg(feature = "ml-dsa")]
+            Self::MlDsa(_) => KeyType::AlgorithmKeyPair,
             #[cfg(feature = "ed25519")]
             Self::EdDSA => unimplemented!(),
             #[allow(unreachable_patterns)]
@@ -232,7 +301,12 @@ impl DynJwkKeyType for PrivateWebKey {
 
 impl SerializeJWK for PrivateWebKey {
     fn parameters(&self) -> Parameters {
-        #[cfg(any(feature = "hmac", feature = "rsa", feature = "ecdsa"))]
+        #[cfg(any(
+            feature = "hmac",
+            feature = "rsa",
+            feature = "ecdsa",
+            feature = "ml-dsa"
+        ))]
         {
             let mut params = match self {
                 #[cfg(feature = "hmac")]
@@ -241,6 +315,8 @@ impl SerializeJWK for PrivateWebKey {
                 Self::Rsa(signing_key) => signing_key.parameters(),
                 #[cfg(feature = "ecdsa")]
                 Self::EcDsa(signing_key) => signing_key.parameters(),
+                #[cfg(feature = "ml-dsa")]
+                Self::MlDsa(signing_key) => signing_key.parameters(),
                 #[cfg(feature = "ed25519")]
                 Self::EdDSA => unimplemented!(),
                 #[allow(unreachable_patterns)]
@@ -250,7 +326,12 @@ impl SerializeJWK for PrivateWebKey {
             params.insert("kty", self.key_type());
             params
         }
-        #[cfg(not(any(feature = "hmac", feature = "rsa", feature = "ecdsa")))]
+        #[cfg(not(any(
+            feature = "hmac",
+            feature = "rsa",
+            feature = "ecdsa",
+            feature = "ml-dsa"
+        )))]
         {
             panic!("No JWK parameters for algorithm 'none'")
         }
@@ -267,6 +348,10 @@ impl DeserializeJWK for PrivateWebKey {
             Some("RSA") => Ok(Self::Rsa(rsa::PrivateKey::build(parameters)?)),
             #[cfg(feature = "ecdsa")]
             Some("EC") => Ok(Self::EcDsa(crate::algorithms::ecdsa::SigningKey::build(
+                parameters,
+            )?)),
+            #[cfg(feature = "ml-dsa")]
+            Some("AKP") => Ok(Self::MlDsa(crate::algorithms::ml_dsa::SigningKey::build(
                 parameters,
             )?)),
             _ => Err(JsonWebKeyError::UnsupportedKeyType(
@@ -298,6 +383,11 @@ pub enum PublicWebKey {
     #[serde(rename = "EC")]
     /// ECDSA Key
     EcDsa(#[serde(with = "self::serde_keys")] crate::algorithms::ecdsa::VerifyingKey),
+
+    #[cfg(feature = "ml-dsa")]
+    #[serde(rename = "AKP")]
+    /// ML-DSA Key
+    MlDsa(#[serde(with = "self::serde_keys")] crate::algorithms::ml_dsa::VerifyingKey),
 
     #[cfg(feature = "ed25519")]
     /// EdDSA using Ed25519
@@ -373,6 +463,34 @@ impl From<ecdsa::VerifyingKey<p521::NistP521>> for PublicWebKey {
     }
 }
 
+#[cfg(feature = "ml-dsa")]
+impl From<crate::algorithms::ml_dsa::VerifyingKey> for PublicWebKey {
+    fn from(key: crate::algorithms::ml_dsa::VerifyingKey) -> Self {
+        PublicWebKey::MlDsa(key)
+    }
+}
+
+#[cfg(feature = "ml-dsa")]
+impl From<::ml_dsa::VerifyingKey<MlDsa44>> for PublicWebKey {
+    fn from(key: ::ml_dsa::VerifyingKey<MlDsa44>) -> Self {
+        PublicWebKey::MlDsa(key.into())
+    }
+}
+
+#[cfg(feature = "ml-dsa")]
+impl From<::ml_dsa::VerifyingKey<MlDsa65>> for PublicWebKey {
+    fn from(key: ::ml_dsa::VerifyingKey<MlDsa65>) -> Self {
+        PublicWebKey::MlDsa(key.into())
+    }
+}
+
+#[cfg(feature = "ml-dsa")]
+impl From<::ml_dsa::VerifyingKey<MlDsa87>> for PublicWebKey {
+    fn from(key: ::ml_dsa::VerifyingKey<MlDsa87>) -> Self {
+        PublicWebKey::MlDsa(key.into())
+    }
+}
+
 impl IntoVerifyingKey for PublicWebKey {
     type Key = VerifyingWebKey;
 
@@ -405,6 +523,21 @@ impl IntoVerifyingKey for PublicWebKey {
             (Self::Rsa(_), AlgorithmIdentifier::PS512) => true,
             #[cfg(feature = "ed25519")]
             (Self::EdDSA, AlgorithmIdentifier::EdDSA) => true,
+            #[cfg(feature = "ml-dsa")]
+            (
+                Self::MlDsa(crate::algorithms::ml_dsa::VerifyingKey::MlDsa44(_)),
+                AlgorithmIdentifier::MlDsa44,
+            ) => true,
+            #[cfg(feature = "ml-dsa")]
+            (
+                Self::MlDsa(crate::algorithms::ml_dsa::VerifyingKey::MlDsa65(_)),
+                AlgorithmIdentifier::MlDsa65,
+            ) => true,
+            #[cfg(feature = "ml-dsa")]
+            (
+                Self::MlDsa(crate::algorithms::ml_dsa::VerifyingKey::MlDsa87(_)),
+                AlgorithmIdentifier::MlDsa87,
+            ) => true,
             _ => false,
         }
     }
@@ -446,6 +579,21 @@ impl IntoVerifyingKey for PublicWebKey {
             #[cfg(feature = "pss")]
             (Self::Rsa(k), AlgorithmIdentifier::PS512) => Ok(VerifyingWebKey::PS512(k.into())),
 
+            #[cfg(feature = "ml-dsa")]
+            (
+                Self::MlDsa(crate::algorithms::ml_dsa::VerifyingKey::MlDsa44(k)),
+                AlgorithmIdentifier::MlDsa44,
+            ) => Ok(VerifyingWebKey::MlDsa44(k)),
+            #[cfg(feature = "ml-dsa")]
+            (
+                Self::MlDsa(crate::algorithms::ml_dsa::VerifyingKey::MlDsa65(k)),
+                AlgorithmIdentifier::MlDsa65,
+            ) => Ok(VerifyingWebKey::MlDsa65(k)),
+            #[cfg(feature = "ml-dsa")]
+            (
+                Self::MlDsa(crate::algorithms::ml_dsa::VerifyingKey::MlDsa87(k)),
+                AlgorithmIdentifier::MlDsa87,
+            ) => Ok(VerifyingWebKey::MlDsa87(k)),
             #[allow(unreachable_patterns)]
             (_, alg) => Err(UnsupportedAlgorithmError(alg)),
         }
@@ -461,6 +609,8 @@ impl DynJwkKeyType for PublicWebKey {
             Self::Rsa(_) => KeyType::Rsa,
             #[cfg(feature = "ecdsa")]
             Self::EcDsa(_) => KeyType::EllipticCurve,
+            #[cfg(feature = "ml-dsa")]
+            Self::MlDsa(_) => KeyType::AlgorithmKeyPair,
             #[cfg(feature = "ed25519")]
             Self::EdDSA => unimplemented!(),
             #[allow(unreachable_patterns)]
@@ -481,6 +631,10 @@ impl DeserializeJWK for PublicWebKey {
             Some("EC") => Ok(Self::EcDsa(crate::algorithms::ecdsa::VerifyingKey::build(
                 parameters,
             )?)),
+            #[cfg(feature = "ml-dsa")]
+            Some("AKP") => Ok(Self::MlDsa(crate::algorithms::ml_dsa::VerifyingKey::build(
+                parameters,
+            )?)),
             _ => Err(JsonWebKeyError::UnsupportedKeyType(
                 kty.as_ref()
                     .and_then(|k| k.as_str())
@@ -493,7 +647,12 @@ impl DeserializeJWK for PublicWebKey {
 
 impl SerializeJWK for PublicWebKey {
     fn parameters(&self) -> Parameters {
-        #[cfg(any(feature = "hmac", feature = "rsa", feature = "ecdsa"))]
+        #[cfg(any(
+            feature = "hmac",
+            feature = "rsa",
+            feature = "ecdsa",
+            feature = "ml-dsa"
+        ))]
         {
             let mut parameters = match self {
                 #[cfg(feature = "hmac")]
@@ -502,6 +661,8 @@ impl SerializeJWK for PublicWebKey {
                 PublicWebKey::Rsa(public_key) => public_key.parameters(),
                 #[cfg(feature = "ecdsa")]
                 PublicWebKey::EcDsa(jwec_verifying_key) => jwec_verifying_key.parameters(),
+                #[cfg(feature = "ml-dsa")]
+                PublicWebKey::MlDsa(key) => key.parameters(),
                 #[cfg(feature = "ed25519")]
                 PublicWebKey::EdDSA => unimplemented!(),
             };
@@ -509,7 +670,12 @@ impl SerializeJWK for PublicWebKey {
             parameters.insert("kty", self.key_type());
             parameters
         }
-        #[cfg(not(any(feature = "hmac", feature = "rsa", feature = "ecdsa")))]
+        #[cfg(not(any(
+            feature = "hmac",
+            feature = "rsa",
+            feature = "ecdsa",
+            feature = "ml-dsa"
+        )))]
         {
             panic!("No JWK parameters for algorithm 'none'")
         }
@@ -544,6 +710,12 @@ macro_rules! dispatch {
             $type::PS384(signing_key) => signing_key.$method($($args),*),
             #[cfg(feature = "pss")]
             $type::PS512(signing_key) => signing_key.$method($($args),*),
+            #[cfg(feature = "ml-dsa")]
+            $type::MlDsa44(signing_key) => signing_key.$method($($args),*),
+            #[cfg(feature = "ml-dsa")]
+            $type::MlDsa65(signing_key) => signing_key.$method($($args),*),
+            #[cfg(feature = "ml-dsa")]
+            $type::MlDsa87(signing_key) => signing_key.$method($($args),*),
             #[cfg(feature = "ed25519")]
             $type::EdDSA => $eddsa,
             #[cfg(feature = "none")]
@@ -578,6 +750,12 @@ macro_rules! dispatch {
             $type::PS384(signing_key) => Ok(signing_key.$method($($args),*)),
             #[cfg(feature = "pss")]
             $type::PS512(signing_key) => Ok(signing_key.$method($($args),*)),
+            #[cfg(feature = "ml-dsa")]
+            $type::MlDsa44(signing_key) => Ok(signing_key.$method($($args),*)),
+            #[cfg(feature = "ml-dsa")]
+            $type::MlDsa65(signing_key) => Ok(signing_key.$method($($args),*)),
+            #[cfg(feature = "ml-dsa")]
+            $type::MlDsa87(signing_key) => Ok(signing_key.$method($($args),*)),
             #[cfg(feature = "ed25519")]
             $type::EdDSA => $eddsa,
             #[cfg(feature = "none")]
@@ -659,6 +837,21 @@ pub enum SigningWebKey {
     #[cfg(feature = "pss")]
     /// RSASSA-PSS using SHA-512 and MGF1 with SHA-512
     PS512(#[serde(with = "self::serde_sigs")] rsa::pss::SigningKey<sha2::Sha512>),
+
+    #[cfg(feature = "ml-dsa")]
+    /// ML-DSA-44
+    #[serde(rename = "ML-DSA-44")]
+    MlDsa44(#[serde(with = "self::serde_akp")] ::ml_dsa::SigningKey<MlDsa44>),
+
+    #[cfg(feature = "ml-dsa")]
+    /// ML-DSA-65
+    #[serde(rename = "ML-DSA-65")]
+    MlDsa65(#[serde(with = "self::serde_akp")] ::ml_dsa::SigningKey<MlDsa65>),
+
+    #[cfg(feature = "ml-dsa")]
+    /// ML-DSA-87
+    #[serde(rename = "ML-DSA-87")]
+    MlDsa87(#[serde(with = "self::serde_akp")] ::ml_dsa::SigningKey<MlDsa87>),
 
     #[cfg(feature = "ed25519")]
     /// EdDSA using Ed25519
@@ -762,6 +955,27 @@ impl From<rsa::pss::SigningKey<sha2::Sha512>> for SigningWebKey {
     }
 }
 
+#[cfg(feature = "ml-dsa")]
+impl From<::ml_dsa::SigningKey<MlDsa44>> for SigningWebKey {
+    fn from(key: ::ml_dsa::SigningKey<MlDsa44>) -> Self {
+        Self::MlDsa44(key)
+    }
+}
+
+#[cfg(feature = "ml-dsa")]
+impl From<::ml_dsa::SigningKey<MlDsa65>> for SigningWebKey {
+    fn from(key: ::ml_dsa::SigningKey<MlDsa65>) -> Self {
+        Self::MlDsa65(key)
+    }
+}
+
+#[cfg(feature = "ml-dsa")]
+impl From<::ml_dsa::SigningKey<MlDsa87>> for SigningWebKey {
+    fn from(key: ::ml_dsa::SigningKey<MlDsa87>) -> Self {
+        Self::MlDsa87(key)
+    }
+}
+
 impl Keypair for SigningWebKey {
     type VerifyingKey = VerifyingWebKey;
 
@@ -809,6 +1023,18 @@ impl Keypair for SigningWebKey {
             SigningWebKey::PS512(signing_key) => {
                 VerifyingWebKey::PS512(signing_key.verifying_key())
             }
+            #[cfg(feature = "ml-dsa")]
+            SigningWebKey::MlDsa44(signing_key) => {
+                VerifyingWebKey::MlDsa44(signing_key.verifying_key())
+            }
+            #[cfg(feature = "ml-dsa")]
+            SigningWebKey::MlDsa65(signing_key) => {
+                VerifyingWebKey::MlDsa65(signing_key.verifying_key())
+            }
+            #[cfg(feature = "ml-dsa")]
+            SigningWebKey::MlDsa87(signing_key) => {
+                VerifyingWebKey::MlDsa87(signing_key.verifying_key())
+            }
             #[cfg(feature = "ed25519")]
             SigningWebKey::EdDSA => todo!(),
 
@@ -834,7 +1060,12 @@ impl DynJwkKeyType for SigningWebKey {
 
 impl SerializeJWK for SigningWebKey {
     fn parameters(&self) -> Parameters {
-        #[cfg(any(feature = "hmac", feature = "rsa", feature = "ecdsa"))]
+        #[cfg(any(
+            feature = "hmac",
+            feature = "rsa",
+            feature = "ecdsa",
+            feature = "ml-dsa"
+        ))]
         {
             let mut params: Parameters = dispatch!(self.parameters());
             params.insert("alg", self.identifier());
@@ -842,7 +1073,12 @@ impl SerializeJWK for SigningWebKey {
 
             params
         }
-        #[cfg(not(any(feature = "hmac", feature = "rsa", feature = "ecdsa")))]
+        #[cfg(not(any(
+            feature = "hmac",
+            feature = "rsa",
+            feature = "ecdsa",
+            feature = "ml-dsa"
+        )))]
         {
             panic!("No JWK parameters for algorithm 'none'")
         }
@@ -857,7 +1093,8 @@ impl RandomizedTokenSigner<SignatureBytes> for SigningWebKey {
             feature = "rsa",
             feature = "p256",
             feature = "p384",
-            feature = "p521"
+            feature = "p521",
+            feature = "ml-dsa"
         )),
         expect(unused_variables)
     )]
@@ -900,6 +1137,18 @@ impl RandomizedTokenSigner<SignatureBytes> for SigningWebKey {
             SigningWebKey::PS384(signing_key) => signing_key.try_sign_token(header, payload, rng),
             #[cfg(feature = "pss")]
             SigningWebKey::PS512(signing_key) => signing_key.try_sign_token(header, payload, rng),
+            #[cfg(feature = "ml-dsa")]
+            SigningWebKey::MlDsa44(signing_key) => {
+                TokenSigner::<SignatureBytes>::try_sign_token(signing_key, header, payload)
+            }
+            #[cfg(feature = "ml-dsa")]
+            SigningWebKey::MlDsa65(signing_key) => {
+                TokenSigner::<SignatureBytes>::try_sign_token(signing_key, header, payload)
+            }
+            #[cfg(feature = "ml-dsa")]
+            SigningWebKey::MlDsa87(signing_key) => {
+                TokenSigner::<SignatureBytes>::try_sign_token(signing_key, header, payload)
+            }
             #[cfg(feature = "ed25519")]
             SigningWebKey::EdDSA => unimplemented!("EdDSA is not supported"),
             #[cfg(feature = "none")]
@@ -917,7 +1166,8 @@ impl TokenSigner<SignatureBytes> for SigningWebKey {
             feature = "rsa",
             feature = "p256",
             feature = "p384",
-            feature = "p521"
+            feature = "p521",
+            feature = "ml-dsa"
         )),
         allow(unused_variables)
     )]
@@ -957,6 +1207,18 @@ impl TokenSigner<SignatureBytes> for SigningWebKey {
             SigningWebKey::PS384(_) => Err(signature::Error::new()),
             #[cfg(feature = "pss")]
             SigningWebKey::PS512(_) => Err(signature::Error::new()),
+            #[cfg(feature = "ml-dsa")]
+            SigningWebKey::MlDsa44(signing_key) => {
+                TokenSigner::<SignatureBytes>::try_sign_token(signing_key, header, payload)
+            }
+            #[cfg(feature = "ml-dsa")]
+            SigningWebKey::MlDsa65(signing_key) => {
+                TokenSigner::<SignatureBytes>::try_sign_token(signing_key, header, payload)
+            }
+            #[cfg(feature = "ml-dsa")]
+            SigningWebKey::MlDsa87(signing_key) => {
+                TokenSigner::<SignatureBytes>::try_sign_token(signing_key, header, payload)
+            }
             #[cfg(feature = "ed25519")]
             SigningWebKey::EdDSA => unimplemented!(),
             #[cfg(feature = "none")]
@@ -1019,6 +1281,21 @@ pub enum VerifyingWebKey {
     #[cfg(feature = "pss")]
     /// RSASSA-PSS using SHA-512 and MGF1 with SHA-512
     PS512(#[serde(with = "self::serde_sigs")] rsa::pss::VerifyingKey<sha2::Sha512>),
+
+    #[cfg(feature = "ml-dsa")]
+    /// ML-DSA-44
+    #[serde(rename = "ML-DSA-44")]
+    MlDsa44(#[serde(with = "self::serde_akp")] ::ml_dsa::VerifyingKey<MlDsa44>),
+
+    #[cfg(feature = "ml-dsa")]
+    /// ML-DSA-65
+    #[serde(rename = "ML-DSA-65")]
+    MlDsa65(#[serde(with = "self::serde_akp")] ::ml_dsa::VerifyingKey<MlDsa65>),
+
+    #[cfg(feature = "ml-dsa")]
+    /// ML-DSA-87
+    #[serde(rename = "ML-DSA-87")]
+    MlDsa87(#[serde(with = "self::serde_akp")] ::ml_dsa::VerifyingKey<MlDsa87>),
 
     #[cfg(feature = "ed25519")]
     /// EdDSA using Ed25519
@@ -1122,6 +1399,27 @@ impl From<rsa::pss::VerifyingKey<sha2::Sha512>> for VerifyingWebKey {
     }
 }
 
+#[cfg(feature = "ml-dsa")]
+impl From<::ml_dsa::VerifyingKey<MlDsa44>> for VerifyingWebKey {
+    fn from(key: ::ml_dsa::VerifyingKey<MlDsa44>) -> Self {
+        Self::MlDsa44(key)
+    }
+}
+
+#[cfg(feature = "ml-dsa")]
+impl From<::ml_dsa::VerifyingKey<MlDsa65>> for VerifyingWebKey {
+    fn from(key: ::ml_dsa::VerifyingKey<MlDsa65>) -> Self {
+        Self::MlDsa65(key)
+    }
+}
+
+#[cfg(feature = "ml-dsa")]
+impl From<::ml_dsa::VerifyingKey<MlDsa87>> for VerifyingWebKey {
+    fn from(key: ::ml_dsa::VerifyingKey<MlDsa87>) -> Self {
+        Self::MlDsa87(key)
+    }
+}
+
 impl DynJsonWebAlgorithm for VerifyingWebKey {
     fn identifier(&self) -> AlgorithmIdentifier {
         dispatch!(self.identifier() eddsa(AlgorithmIdentifier::EdDSA))
@@ -1136,7 +1434,12 @@ impl DynJwkKeyType for VerifyingWebKey {
 
 impl SerializeJWK for VerifyingWebKey {
     fn parameters(&self) -> Parameters {
-        #[cfg(any(feature = "hmac", feature = "rsa", feature = "ecdsa"))]
+        #[cfg(any(
+            feature = "hmac",
+            feature = "rsa",
+            feature = "ecdsa",
+            feature = "ml-dsa"
+        ))]
         {
             let mut params = dispatch!(self.parameters());
             params.insert("alg", self.identifier());
@@ -1144,7 +1447,12 @@ impl SerializeJWK for VerifyingWebKey {
 
             params
         }
-        #[cfg(not(any(feature = "hmac", feature = "rsa", feature = "ecdsa")))]
+        #[cfg(not(any(
+            feature = "hmac",
+            feature = "rsa",
+            feature = "ecdsa",
+            feature = "ml-dsa"
+        )))]
         {
             panic!("No JWK parameters for algorithm 'none'")
         }
@@ -1158,7 +1466,8 @@ impl TokenVerifier for VerifyingWebKey {
             feature = "rsa",
             feature = "p256",
             feature = "p384",
-            feature = "p521"
+            feature = "p521",
+            feature = "ml-dsa"
         )),
         allow(unused_variables)
     )]
@@ -1172,7 +1481,12 @@ impl TokenVerifier for VerifyingWebKey {
     }
 }
 
-#[cfg(any(feature = "hmac", feature = "rsa", feature = "ecdsa"))]
+#[cfg(any(
+    feature = "hmac",
+    feature = "rsa",
+    feature = "ecdsa",
+    feature = "ml-dsa"
+))]
 mod serde_keys {
     use serde::{Serialize as _, de};
 
@@ -1218,6 +1532,38 @@ mod serde_sigs {
         D: de::Deserializer<'de>,
     {
         let parameters: Parameters = de::Deserialize::deserialize(deserializer)?;
+        T::build(parameters).map_err(de::Error::custom)
+    }
+}
+
+/// Serde helpers for AKP keys in enums which are tagged by `alg`.
+///
+/// AKP keys have an `alg` member of their own, which serde consumes as the enum tag.
+#[cfg(feature = "ml-dsa")]
+mod serde_akp {
+    use serde::{Serialize as _, de};
+
+    use crate::algorithms::JsonWebAlgorithm;
+    use crate::key::{DeserializeJWK, Parameters, SerializeJWK};
+
+    pub(super) fn serialize<S, T>(key: &T, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        T: SerializeJWK,
+        S: serde::Serializer,
+    {
+        let mut parameters = key.parameters();
+        parameters.remove("alg");
+        parameters.insert("kty", key.key_type());
+        parameters.serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+    where
+        T: DeserializeJWK + JsonWebAlgorithm,
+        D: de::Deserializer<'de>,
+    {
+        let mut parameters: Parameters = de::Deserialize::deserialize(deserializer)?;
+        parameters.insert("alg", T::IDENTIFIER);
         T::build(parameters).map_err(de::Error::custom)
     }
 }

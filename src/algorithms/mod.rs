@@ -37,6 +37,11 @@
 //! - ES256: ECDSA using P-256 and SHA-256 via [`ecdsa::SigningKey<p256::NistP256>`] / [`ecdsa::VerifyingKey<p256::NistP256>`]
 //! - ES384: ECDSA using P-384 and SHA-384 via [`ecdsa::SigningKey<p348::NistP348>`] / [`ecdsa::VerifyingKey<p348::NistP348>`]
 //!
+//! ## ML-DSA
+//!
+//! With the `ml-dsa` feature, the post-quantum algorithms ML-DSA-44, ML-DSA-65 and ML-DSA-87
+//! from [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) are supported.
+//!
 //! # Unsupported algorithms
 //!
 //! This crate does not support signing or verification with the `none` algorithm,
@@ -83,6 +88,9 @@ pub mod ecdsa;
 
 #[cfg(feature = "hmac")]
 pub mod hmac;
+
+#[cfg(feature = "ml-dsa")]
+pub mod ml_dsa;
 
 #[cfg(feature = "rsa")]
 pub mod rsa;
@@ -148,6 +156,18 @@ pub enum AlgorithmIdentifier {
     /// EdDSA using Ed25519
     EdDSA,
 
+    /// ML-DSA-44, a post-quantum signature ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964))
+    #[serde(rename = "ML-DSA-44")]
+    MlDsa44,
+
+    /// ML-DSA-65, a post-quantum signature ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964))
+    #[serde(rename = "ML-DSA-65")]
+    MlDsa65,
+
+    /// ML-DSA-87, a post-quantum signature ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964))
+    #[serde(rename = "ML-DSA-87")]
+    MlDsa87,
+
     /// No signature is applied.
     #[serde(rename = "none")]
     None,
@@ -169,6 +189,9 @@ impl fmt::Display for AlgorithmIdentifier {
             Self::PS256 => write!(f, "PS256"),
             Self::PS384 => write!(f, "PS384"),
             Self::PS512 => write!(f, "PS512"),
+            Self::MlDsa44 => write!(f, "ML-DSA-44"),
+            Self::MlDsa65 => write!(f, "ML-DSA-65"),
+            Self::MlDsa87 => write!(f, "ML-DSA-87"),
             Self::None => write!(f, "none"),
         }
     }
@@ -185,6 +208,7 @@ impl AlgorithmIdentifier {
             Self::ES256 | Self::ES384 | Self::ES512 => cfg!(feature = "ecdsa"),
             Self::EdDSA => false, //TODO: implement cfg!(feature = "ed25519"),
             Self::PS256 | Self::PS384 | Self::PS512 => cfg!(feature = "pss"),
+            Self::MlDsa44 | Self::MlDsa65 | Self::MlDsa87 => cfg!(feature = "ml-dsa"),
         }
     }
 
@@ -202,6 +226,9 @@ impl AlgorithmIdentifier {
                 | Self::PS384
                 | Self::PS512
                 | Self::EdDSA
+                | Self::MlDsa44
+                | Self::MlDsa65
+                | Self::MlDsa87
         )
     }
 
@@ -242,6 +269,9 @@ pub const ALL_ALGORITHMS: &[AlgorithmIdentifier] = &[
     AlgorithmIdentifier::PS256,
     AlgorithmIdentifier::PS384,
     AlgorithmIdentifier::PS512,
+    AlgorithmIdentifier::MlDsa44,
+    AlgorithmIdentifier::MlDsa65,
+    AlgorithmIdentifier::MlDsa87,
     AlgorithmIdentifier::None,
 ];
 
@@ -273,6 +303,12 @@ pub const AVAILABLE_ALGORITHMS: &[AlgorithmIdentifier] = &[
     AlgorithmIdentifier::PS384,
     #[cfg(feature = "pss")]
     AlgorithmIdentifier::PS512,
+    #[cfg(feature = "ml-dsa")]
+    AlgorithmIdentifier::MlDsa44,
+    #[cfg(feature = "ml-dsa")]
+    AlgorithmIdentifier::MlDsa65,
+    #[cfg(feature = "ml-dsa")]
+    AlgorithmIdentifier::MlDsa87,
     #[cfg(feature = "none")]
     AlgorithmIdentifier::None,
 ];

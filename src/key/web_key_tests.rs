@@ -132,6 +132,7 @@ fn private_web_key_exposes_private_members() {
         let params = f.key.parameters();
         match f.kty {
             "oct" => assert!(params.get("k").is_some(), "{}", f.label),
+            "AKP" => assert!(params.get("priv").is_some(), "{}", f.label),
             _ => assert!(params.get("d").is_some(), "{}: missing d", f.label),
         }
     }
@@ -141,7 +142,7 @@ fn private_web_key_exposes_private_members() {
 fn debug_output_never_contains_secrets() {
     for f in private_keys() {
         let params = f.key.parameters();
-        let secrets: Vec<String> = ["k", "d", "p", "q", "dp", "dq", "qi"]
+        let secrets: Vec<String> = ["k", "d", "p", "q", "dp", "dq", "qi", "priv"]
             .iter()
             .filter_map(|member| Some(params.get(member)?.as_str()?.to_owned()))
             .collect();
@@ -363,6 +364,7 @@ fn missing_key_material_is_rejected() {
             "oct" => &["k"],
             "RSA" => &["n", "e", "d", "p", "q"],
             "EC" => &["crv", "x", "y", "d"],
+            "AKP" => &["alg", "pub", "priv"],
             other => panic!("unexpected key type {other}"),
         };
 
@@ -670,8 +672,9 @@ fn verifying_key_rejects_unknown_or_missing_alg() {
             f.label
         );
 
-        // No `alg` at all: the tag is required.
-        let missing = serde_json::to_value(f.public()).unwrap();
+        // No `alg` at all: the tag is required. AKP keys carry their own.
+        let mut missing = serde_json::to_value(f.public()).unwrap();
+        missing.as_object_mut().unwrap().remove("alg");
         assert!(
             serde_json::from_value::<VerifyingWebKey>(missing).is_err(),
             "{}: missing alg accepted",

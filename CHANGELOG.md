@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## [3.0.0-rc1.1](https://github.com/alexrudy/jaws/compare/v3.0.0-rc1...v3.0.0-rc1.1) - 2026-12-08
+
+### Added
+
+- Macro table for web keys
+
+### Other
+
+- Add support for ML-DSA
+
 - Post-quantum signatures with ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9964), including `AKP` JSON Web Keys, behind the new `ml-dsa` feature.
 
 ## [3.0.0-rc1](https://github.com/alexrudy/jaws/compare/v2.1.2...v3.0.0-rc1) - 2026-11-22

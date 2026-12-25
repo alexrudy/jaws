@@ -29,8 +29,9 @@ impl Compact {
     }
 }
 
-/// A token format that serializes the token as a single JSON object,
-/// with the unprotected header as a top-level field.
+/// A token format that serializes the token as a single JSON object, with the
+/// unprotected header as the `header` member (RFC 7515 §7.2.2). The member is
+/// omitted when the unprotected header is empty, and is optional when parsing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlatUnprotected<U> {
     unprotected: U,
@@ -108,6 +109,11 @@ pub enum TokenParseError {
     /// An error occured while deserializing the header.
     #[error("unexpected JSON value for {0}: {1}")]
     UnexpectedJSONValue(&'static str, serde_json::Value),
+
+    /// The token has a non-empty unprotected `header` member, which the [`Flat`]
+    /// format cannot hold. Parse it with [`FlatUnprotected`] instead.
+    #[error("flat token has an unprotected header; parse it with FlatUnprotected")]
+    UnprotectedHeader,
 }
 
 /// Trait for token formats, defining how they are serialized.
@@ -198,11 +204,36 @@ impl TokenFormat for Compact {
     }
 }
 
+/// The `header` member of a flat token, or `None` when the unprotected header is
+/// empty. RFC 7515 §7.2.1 says the member must be absent in that case.
+///
+/// A header is empty when it serializes to `null` or to an empty JSON object.
+fn unprotected_member<U: Serialize>(
+    unprotected: &U,
+) -> Result<Option<serde_json::Value>, serde_json::Error> {
+    let value = serde_json::to_value(unprotected)?;
+    Ok(if is_empty_header(&value) {
+        None
+    } else {
+        Some(value)
+    })
+}
+
+/// Whether a JSON header value is empty: `null` or an object with no members.
+fn is_empty_header(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Null => true,
+        serde_json::Value::Object(members) => members.is_empty(),
+        _ => false,
+    }
+}
+
 #[derive(Debug, Serialize)]
-struct FlatToken<'t, U> {
+struct FlatToken {
     payload: String,
     protected: String,
-    unprotected: &'t U,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    header: Option<serde_json::Value>,
     signature: String,
 }
 
@@ -224,7 +255,7 @@ where
         let flat = FlatToken {
             payload: String::from_utf8_lossy(token.state.encoded_payload()).into_owned(),
             protected: String::from_utf8_lossy(token.state.encoded_header()).into_owned(),
-            unprotected: &self.unprotected,
+            header: unprotected_member(&self.unprotected)?,
             signature: Base64Signature(SignatureBytes::from(
                 token.state.signature().to_bytes().as_ref(),
             ))
@@ -250,13 +281,11 @@ where
 
         let Token { payload, state, .. } = parse_flat_common_values(&mut object)?;
 
-        let unprotected = {
-            let unprotected = object
-                .remove("unprotected")
-                .ok_or(TokenParseError::MissingHeader)?;
-            let unprotected: U = serde_json::from_value(unprotected)?;
-            unprotected
-        };
+        // The member is optional: when it is absent the unprotected header is empty,
+        // so `U` is read from `null`. Types that accept `null` (such as `()`, `Option`
+        // and `serde_json::Value`) therefore parse header-less tokens.
+        let unprotected = object.remove("header").unwrap_or(serde_json::Value::Null);
+        let unprotected: U = serde_json::from_value(unprotected)?;
 
         Ok(Token {
             payload,
@@ -287,7 +316,7 @@ where
         let flat = FlatToken {
             payload: String::from_utf8_lossy(self.state.encoded_payload()).into_owned(),
             protected: String::from_utf8_lossy(self.state.encoded_header()).into_owned(),
-            unprotected: &self.fmt.unprotected,
+            header: unprotected_member(&self.fmt.unprotected).map_err(ser::Error::custom)?,
             signature,
         };
 
@@ -339,6 +368,14 @@ impl TokenFormat for Flat {
         let serde_json::Value::Object(mut object): serde_json::Value = value else {
             return Err(TokenParseError::UnexpectedJSONValue("token", value));
         };
+        // An empty unprotected header carries no data, so it is discarded. A
+        // non-empty one cannot be represented by `Flat`, and is refused rather than lost.
+        if object
+            .remove("header")
+            .is_some_and(|header| !is_empty_header(&header))
+        {
+            return Err(TokenParseError::UnprotectedHeader);
+        }
         parse_flat_common_values(&mut object)
     }
 }

@@ -723,7 +723,7 @@ where
         formatter.write_str("thumbprint digest as base64url string")
     }
 
-    fn visit_borrowed_str<E>(self, v: &'de str) -> Result<Self::Value, E>
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
     where
         E: de::Error,
     {
@@ -797,6 +797,18 @@ mod test {
     use static_assertions as sa;
 
     sa::assert_obj_safe!(SerializeJWK);
+
+    #[test]
+    fn thumbprint_from_value_keeps_string() {
+        let thumbprint = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs";
+        let value = serde_json::Value::String(thumbprint.to_owned());
+        let parsed: Thumbprint<sha2::Sha256> = serde_json::from_value(value).unwrap();
+        assert_eq!(
+            parsed,
+            Thumbprint::<sha2::Sha256>::new(thumbprint.to_owned())
+        );
+        assert_eq!(parsed.thumbprint, thumbprint);
+    }
 
     use super::fixtures;
     use crate::algorithms::ALL_ALGORITHMS;

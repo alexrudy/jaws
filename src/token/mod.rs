@@ -133,7 +133,7 @@ where
                 formatter.write_str("a base64url encoded json document")
             }
 
-            fn visit_borrowed_str<E>(self, v: &'de str) -> Result<Self::Value, E>
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
             where
                 E: de::Error,
             {
@@ -145,9 +145,9 @@ where
                     E::invalid_value(de::Unexpected::Str(v), &"invalid base64url encoding")
                 })?;
 
-                let data = serde_json::from_slice(&data)
+                let data: P = serde_json::from_slice(&data)
                     .map_err(|err| E::custom(format!("invalid JSON: {err}")))?;
-                Ok(Payload::Json(data))
+                Ok(Payload::Json(data.into()))
             }
         }
 
@@ -1223,5 +1223,25 @@ mod test_hmac {
             .unwrap();
 
         assert_eq!(verified.payload(), Some(&"This is an HMAC'd message"));
+    }
+}
+
+#[cfg(test)]
+mod test_payload {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn payload_json_from_value() {
+        let value = json!({"sub": "alice"});
+        let encoded = serde_json::to_value(Base64JSON::from(value.clone())).unwrap();
+        let payload: Payload<Value> = serde_json::from_value(encoded).unwrap();
+        assert_eq!(payload, Payload::Json(Base64JSON::from(value)));
+    }
+
+    #[test]
+    fn payload_empty_from_value() {
+        let payload: Payload<Value> = serde_json::from_value(json!("")).unwrap();
+        assert_eq!(payload, Payload::Empty);
     }
 }

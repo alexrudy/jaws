@@ -101,7 +101,7 @@ where
         formatter.write_str("base64url encoded data")
     }
 
-    fn visit_borrowed_str<E>(self, v: &'de str) -> Result<Self::Value, E>
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
     where
         E: de::Error,
     {
@@ -221,7 +221,7 @@ where
         formatter.write_str("base64url encoded data")
     }
 
-    fn visit_borrowed_str<E>(self, v: &'de str) -> Result<Self::Value, E>
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
     where
         E: de::Error,
     {
@@ -349,7 +349,7 @@ where
         formatter.write_str("a base64url encoded json document")
     }
 
-    fn visit_borrowed_str<E>(self, v: &'de str) -> Result<Self::Value, E>
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
     where
         E: de::Error,
     {
@@ -396,6 +396,14 @@ mod test {
 
     use super::*;
     use crate::algorithms::SignatureBytes;
+
+    #[test]
+    fn test_base64_data_from_value() {
+        let data = Base64Data::from(vec![1, 2, 3, 4]);
+        let value = serde_json::to_value(&data).unwrap();
+        let deserialized: Base64Data<Vec<u8>> = serde_json::from_value(value).unwrap();
+        assert_eq!(deserialized, data);
+    }
 
     #[test]
     fn test_base64_data() {

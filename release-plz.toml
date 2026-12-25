@@ -1,0 +1,3 @@
+[workspace]
+# Keep a 2.x patch from replacing 3.x as the "Latest" GitHub release.
+git_release_latest = false

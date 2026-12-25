@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - main
+      - "2.x"
 
 jobs:
   publish:
@@ -52,7 +53,8 @@ jobs:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
 
   release-pr:
-    if: ${{ github.repository_owner == 'alexrudy' }}
+    # Maintenance branches set their version and changelog by hand.
+    if: ${{ github.repository_owner == 'alexrudy' && github.ref == 'refs/heads/main' }}
     name: Release-plz PR
     runs-on: ubuntu-latest
     permissions:

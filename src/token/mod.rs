@@ -340,10 +340,22 @@ impl<P, H> Token<P, Unsigned<H>, Flat> {
     /// See also [`Token::new`] and [`Token::compact`] to create a token in a specific format.
     ///
     /// The flat format is the format with a JSON object containing the header, payload, and
-    /// signature, all in the same object. It can also include additional JSON data as "unprotected"\
-    /// headers, which are not signed and cannot be verified.
+    /// signature, all in the same object. It can also include additional JSON data as an unprotected
+    /// `header` member, which is not signed and cannot be verified.
     pub fn flat(header: H, payload: P) -> Token<P, Unsigned<H>, Flat> {
         Token::new(header, payload, Flat)
+    }
+}
+
+impl<P, State: MaybeSigned, U> Token<P, State, FlatUnprotected<U>>
+where
+    U: serde::Serialize + serde::de::DeserializeOwned,
+{
+    /// The unprotected header of a flat token.
+    ///
+    /// This header is not covered by the signature, so it is not verified.
+    pub fn unprotected(&self) -> &U {
+        self.fmt.unprotected()
     }
 }
 
@@ -1243,5 +1255,178 @@ mod test_payload {
     fn payload_empty_from_value() {
         let payload: Payload<Value> = serde_json::from_value(json!("")).unwrap();
         assert_eq!(payload, Payload::Empty);
+    }
+}
+
+#[cfg(all(test, feature = "hmac"))]
+mod test_flat {
+    use super::*;
+    use crate::algorithms::hmac::{Hmac, HmacKey};
+    use crate::algorithms::{SignatureBytes, TokenSigner as _};
+    use base64ct::Encoding;
+    use serde_json::json;
+    use sha2::Sha256;
+
+    fn b64(data: &[u8]) -> String {
+        base64ct::Base64UrlUnpadded::encode_string(data)
+    }
+
+    fn key() -> Hmac<Sha256> {
+        Hmac::new(HmacKey::from(b"0123456789abcdef0123456789abcdef".to_vec()))
+    }
+
+    /// A flat JSON token in the shape RFC 7515 §7.2.2 describes: the signed
+    /// `protected` member, a `header` member that is not signed, and a `payload`.
+    fn rfc_flat_token(unprotected: &serde_json::Value) -> String {
+        let protected = b64(br#"{"alg":"HS256"}"#);
+        let payload = b64(br#"{"sub":"alice"}"#);
+        let signature: SignatureBytes = key().try_sign_token(&protected, &payload).unwrap();
+        json!({
+            "protected": protected,
+            "header": unprotected,
+            "payload": payload,
+            "signature": b64(signature.as_ref()),
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn parses_standard_flat_token_with_header() {
+        let token: Token<
+            serde_json::Value,
+            Unverified<serde_json::Value>,
+            FlatUnprotected<serde_json::Value>,
+        > = rfc_flat_token(&json!({"kid": "k1"})).parse().unwrap();
+
+        assert_eq!(token.unprotected(), &json!({"kid": "k1"}));
+
+        let verified = token
+            .verify::<_, SignatureBytes>(&key())
+            .expect("the unprotected header is not signed, so the signature still verifies");
+        assert_eq!(verified.unprotected(), &json!({"kid": "k1"}));
+    }
+
+    #[test]
+    fn flat_round_trip_keeps_header_member() {
+        let token = Token::new(
+            json!({"claim": 1}),
+            json!({"sub": "alice"}),
+            FlatUnprotected::new(json!({"kid": "k1"})),
+        )
+        .sign::<_, SignatureBytes>(&key())
+        .unwrap();
+
+        let rendered = token.rendered().unwrap();
+        let value: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+        assert_eq!(value["header"], json!({"kid": "k1"}));
+        assert!(value.get("unprotected").is_none());
+
+        let parsed: Token<
+            serde_json::Value,
+            Unverified<serde_json::Value>,
+            FlatUnprotected<serde_json::Value>,
+        > = rendered.parse().unwrap();
+        assert_eq!(parsed.unprotected(), &json!({"kid": "k1"}));
+        assert!(parsed.verify::<_, SignatureBytes>(&key()).is_ok());
+    }
+
+    #[test]
+    fn flat_format_refuses_unprotected_header() {
+        let result: Result<Token<serde_json::Value, Unverified<serde_json::Value>, Flat>, _> =
+            rfc_flat_token(&json!({"kid": "k1"})).parse();
+        assert!(matches!(result, Err(TokenParseError::UnprotectedHeader)));
+    }
+}
+
+#[cfg(all(test, feature = "hmac"))]
+mod test_flat_optional_header {
+    use super::*;
+    use crate::algorithms::hmac::{Hmac, HmacKey};
+    use crate::algorithms::{SignatureBytes, TokenSigner as _};
+    use base64ct::Encoding;
+    use serde_json::json;
+    use sha2::Sha256;
+
+    fn key() -> Hmac<Sha256> {
+        Hmac::new(HmacKey::from(b"0123456789abcdef0123456789abcdef".to_vec()))
+    }
+
+    fn render_with<U>(unprotected: U) -> serde_json::Value
+    where
+        U: serde::Serialize + serde::de::DeserializeOwned,
+    {
+        let token = Token::new(
+            json!({"claim": 1}),
+            json!({"sub": "alice"}),
+            FlatUnprotected::new(unprotected),
+        )
+        .sign::<_, SignatureBytes>(&key())
+        .unwrap();
+        serde_json::from_str(&token.rendered().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn null_header_is_omitted() {
+        let value = render_with(());
+        assert!(value.get("header").is_none(), "{value}");
+    }
+
+    #[test]
+    fn empty_object_header_is_omitted() {
+        let value = render_with(json!({}));
+        assert!(value.get("header").is_none(), "{value}");
+    }
+
+    #[test]
+    fn non_empty_header_is_present() {
+        let value = render_with(json!({"kid": "k1"}));
+        assert_eq!(value["header"], json!({"kid": "k1"}));
+    }
+
+    #[test]
+    fn header_less_flat_token_parses_as_unprotected_unit() {
+        let protected = base64ct::Base64UrlUnpadded::encode_string(br#"{"alg":"HS256"}"#);
+        let payload = base64ct::Base64UrlUnpadded::encode_string(br#"{"sub":"alice"}"#);
+        let signature: SignatureBytes = key().try_sign_token(&protected, &payload).unwrap();
+        let text = json!({
+            "protected": protected,
+            "payload": payload,
+            "signature": base64ct::Base64UrlUnpadded::encode_string(signature.as_ref()),
+        })
+        .to_string();
+
+        let token: Token<serde_json::Value, Unverified<serde_json::Value>, FlatUnprotected<()>> =
+            text.parse().unwrap();
+        assert_eq!(token.unprotected(), &());
+        assert!(token.verify::<_, SignatureBytes>(&key()).is_ok());
+    }
+
+    fn flat_text_with_header(header: serde_json::Value) -> String {
+        let protected = base64ct::Base64UrlUnpadded::encode_string(br#"{"alg":"HS256"}"#);
+        let payload = base64ct::Base64UrlUnpadded::encode_string(br#"{"sub":"alice"}"#);
+        let signature: SignatureBytes = key().try_sign_token(&protected, &payload).unwrap();
+        json!({
+            "protected": protected,
+            "header": header,
+            "payload": payload,
+            "signature": base64ct::Base64UrlUnpadded::encode_string(signature.as_ref()),
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn flat_format_discards_empty_header() {
+        for header in [json!({}), serde_json::Value::Null] {
+            let token: Token<serde_json::Value, Unverified<serde_json::Value>, Flat> =
+                flat_text_with_header(header).parse().unwrap();
+            assert!(token.verify::<_, SignatureBytes>(&key()).is_ok());
+        }
+    }
+
+    #[test]
+    fn flat_format_refuses_non_empty_header_in_flat_text() {
+        let result: Result<Token<serde_json::Value, Unverified<serde_json::Value>, Flat>, _> =
+            flat_text_with_header(json!({"kid": "k1"})).parse();
+        assert!(matches!(result, Err(TokenParseError::UnprotectedHeader)));
     }
 }

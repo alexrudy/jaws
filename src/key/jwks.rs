@@ -60,6 +60,13 @@ pub enum JWKSetVerifyErrorKind {
         actual: AlgorithmIdentifier,
     },
 
+    /// The token's header declares an extension that is not supported.
+    #[error("unsupported critical header: {reason}")]
+    Critical {
+        /// Why the header was refused.
+        reason: String,
+    },
+
     /// The algorithm used to sign the token is not supported.
     #[error(transparent)]
     UnsupportedAlgorithm(#[from] UnsupportedAlgorithmError),
@@ -80,6 +87,7 @@ impl From<TokenVerifyingErrorKind> for JWKSetVerifyErrorKind {
             TokenVerifyingErrorKind::Algorithm { expected, actual } => {
                 Self::AlgorithmMismatch { expected, actual }
             }
+            TokenVerifyingErrorKind::Critical { reason } => Self::Critical { reason },
         }
     }
 }

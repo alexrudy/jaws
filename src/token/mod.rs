@@ -593,6 +593,15 @@ where
         A: crate::algorithms::TokenVerifier<S> + ?Sized,
         S: SignatureEncoding,
     {
+        // RFC 7515 §4.1.11: a recipient must reject the JWS if it cannot understand
+        // a listed extension. JAWS implements no extensions, so any `crit` is refused.
+        if let Err(reason) = check_header_extensions(&self.state.header.state.raw) {
+            return Err(TokenVerifyingError::new(
+                self,
+                TokenVerifyingErrorKind::Critical { reason },
+            ));
+        }
+
         if algorithm.identifier() != *self.state.header.algorithm() {
             let token_algorithm = *self.state.header.algorithm();
             return Err(TokenVerifyingError::new(
@@ -795,6 +804,48 @@ pub enum TokenVerifyingErrorKind {
         /// The actual algorithm for the token
         actual: AlgorithmIdentifier,
     },
+
+    /// The header declares an extension (`crit`, or the `b64` parameter) that
+    /// this implementation does not understand, or the `crit` value is malformed.
+    #[error("unsupported critical header: {reason}")]
+    Critical {
+        /// Why the header was refused.
+        reason: String,
+    },
+}
+
+/// Check the header for extensions which JAWS does not implement.
+///
+/// `raw` is the base64url-encoded protected header. Any `crit` parameter is
+/// refused, because the list is only valid if every name in it is supported,
+/// and no names are. The `b64` parameter (RFC 7797) changes the signing input,
+/// so it is refused even when it is not listed in `crit`.
+fn check_header_extensions(raw: &[u8]) -> Result<(), String> {
+    use base64ct::Encoding as _;
+
+    let raw = std::str::from_utf8(raw).map_err(|err| err.to_string())?;
+    let decoded = base64ct::Base64UrlUnpadded::decode_vec(raw).map_err(|err| err.to_string())?;
+    let serde_json::Value::Object(header) =
+        serde_json::from_slice::<serde_json::Value>(&decoded).map_err(|err| err.to_string())?
+    else {
+        return Err("header is not a JSON object".into());
+    };
+
+    if header.contains_key("b64") {
+        return Err("the b64 parameter (RFC 7797) is not supported".into());
+    }
+
+    match header.get("crit") {
+        None => Ok(()),
+        Some(serde_json::Value::Array(names)) if !names.is_empty() => {
+            if !names.iter().all(serde_json::Value::is_string) {
+                return Err("crit must list only strings".into());
+            }
+            let first = names[0].as_str().unwrap_or_default();
+            Err(format!("crit lists unsupported extension {first:?}"))
+        }
+        Some(_) => Err("crit must be a non-empty array of header names".into()),
+    }
 }
 
 /// An error which occured while verifying a token.
@@ -856,6 +907,119 @@ mod test_signed_bytes {
                 .unwrap(),
             original
         );
+    }
+}
+
+#[cfg(all(test, feature = "hmac"))]
+mod test_critical_header {
+    use super::*;
+    use crate::algorithms::hmac::{Hmac, HmacKey};
+    use crate::algorithms::{SignatureBytes, TokenSigner as _};
+    use base64ct::Encoding;
+    use sha2::Sha256;
+
+    fn b64(data: &[u8]) -> String {
+        base64ct::Base64UrlUnpadded::encode_string(data)
+    }
+
+    /// Sign a compact token with the given header JSON and payload bytes,
+    /// returning the serialized token.
+    fn signed_token(key: &Hmac<Sha256>, header: &str, payload: &str) -> String {
+        let header = b64(header.as_bytes());
+        let payload = b64(payload.as_bytes());
+        let signature: SignatureBytes = key.try_sign_token(&header, &payload).unwrap();
+        format!("{}.{}.{}", header, payload, b64(signature.as_ref()))
+    }
+
+    /// Returns why the token was refused. A malformed header may fail at parse
+    /// time (the typed `crit` field is a list of strings), which also counts.
+    fn refusal(key: &Hmac<Sha256>, token: &str) -> TokenVerifyingErrorKind {
+        let parsed: Result<Token<serde_json::Value, Unverified<serde_json::Value>>, _> =
+            token.parse();
+        match parsed {
+            Ok(parsed) => match parsed.verify::<_, SignatureBytes>(key) {
+                Ok(_) => panic!("token must be refused"),
+                Err(err) => err.kind,
+            },
+            Err(err) => TokenVerifyingErrorKind::Critical {
+                reason: err.to_string(),
+            },
+        }
+    }
+
+    fn key() -> Hmac<Sha256> {
+        Hmac::new(HmacKey::from(b"0123456789abcdef0123456789abcdef".to_vec()))
+    }
+
+    #[test]
+    fn unsupported_crit_with_b64_is_refused() {
+        // The token from the bug report: the signature is valid over the
+        // encoded payload, but `b64` changes how the payload must be read.
+        let token = signed_token(
+            &key(),
+            r#"{"alg":"HS256","crit":["b64"],"b64":false}"#,
+            r#"{"sub":"alice"}"#,
+        );
+        assert!(matches!(
+            refusal(&key(), &token),
+            TokenVerifyingErrorKind::Critical { .. }
+        ));
+    }
+
+    #[test]
+    fn unknown_crit_extension_is_refused() {
+        let token = signed_token(
+            &key(),
+            r#"{"alg":"HS256","crit":["exp-ext"],"exp-ext":1}"#,
+            r#"{"sub":"alice"}"#,
+        );
+        assert!(matches!(
+            refusal(&key(), &token),
+            TokenVerifyingErrorKind::Critical { .. }
+        ));
+    }
+
+    #[test]
+    fn malformed_crit_is_refused() {
+        for header in [
+            r#"{"alg":"HS256","crit":[]}"#,
+            r#"{"alg":"HS256","crit":"b64"}"#,
+            r#"{"alg":"HS256","crit":[1]}"#,
+        ] {
+            let token = signed_token(&key(), header, r#"{"sub":"alice"}"#);
+            assert!(
+                matches!(
+                    refusal(&key(), &token),
+                    TokenVerifyingErrorKind::Critical { .. }
+                ),
+                "header {header} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn unlisted_b64_is_refused() {
+        let token = signed_token(
+            &key(),
+            r#"{"alg":"HS256","b64":false}"#,
+            r#"{"sub":"alice"}"#,
+        );
+        assert!(matches!(
+            refusal(&key(), &token),
+            TokenVerifyingErrorKind::Critical { .. }
+        ));
+    }
+
+    #[test]
+    fn token_without_extensions_still_verifies() {
+        let token = signed_token(
+            &key(),
+            r#"{"alg":"HS256","typ":"JWT"}"#,
+            r#"{"sub":"alice"}"#,
+        );
+        let parsed: Token<serde_json::Value, Unverified<serde_json::Value>> =
+            token.parse().unwrap();
+        assert!(parsed.verify::<_, SignatureBytes>(&key()).is_ok());
     }
 }
 

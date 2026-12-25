@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Tokens are refused when their header has a `crit` parameter or a `b64` parameter, since JAWS implements no header extensions (RFC 7515 §4.1.11). Previously these were ignored, so a token with `"crit":["b64"],"b64":false` could verify.
+
 ## [3.0.0-rc2](https://github.com/alexrudy/jaws/compare/v3.0.0-rc1...v3.0.0-rc2) - 2026-12-08
 
 ### Added

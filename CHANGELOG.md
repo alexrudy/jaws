@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Removed
+
+- The `ed25519` feature and the `EdDSA` variants of the web key enums. EdDSA was never implemented, and using these variants could panic.
+- The deprecated `Verified` alias. Use `Signed` instead.
+
+### Changed
+
+- `ClaimValidationError` is now `#[non_exhaustive]`.
+
 ### Fixed
 
 - Tokens are refused when their header has a `crit` parameter or a `b64` parameter, since JAWS implements no header extensions (RFC 7515 §4.1.11). Previously these were ignored, so a token with `"crit":["b64"],"b64":false` could verify.

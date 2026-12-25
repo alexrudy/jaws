@@ -169,10 +169,6 @@ where
     }
 }
 
-/// Alias for Signed.
-#[deprecated(since = "1.1.0", note = "Verified is now an alias for Signed")]
-pub type Verified<H, Alg, Sig> = Signed<H, Alg, Sig>;
-
 /// This JWS has not been verified. It has a signature, but we have not checked it.
 ///
 /// This state indicates that we have recieved the token from elsewhere, and

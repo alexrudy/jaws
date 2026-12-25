@@ -129,9 +129,6 @@ macro_rules! web_keys {
                 $family(#[serde(with = "self::serde_keys")] $private),
             )*
 
-            #[cfg(feature = "ed25519")]
-            /// EdDSA using Ed25519
-            EdDSA,
         }
 
         $(
@@ -150,8 +147,6 @@ macro_rules! web_keys {
                         #[cfg($family_cfg)]
                         Self::$family(_) => KeyType::$key_type,
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => unimplemented!("EdDSA is not supported"),
                     #[allow(unreachable_patterns)]
                     _ => unreachable!(),
                 }
@@ -166,8 +161,6 @@ macro_rules! web_keys {
                         #[cfg($family_cfg)]
                         Self::$family(key) => key.parameters(),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => unimplemented!("EdDSA is not supported"),
                     #[allow(unreachable_patterns)]
                     _ => unreachable!(),
                 };
@@ -210,9 +203,6 @@ macro_rules! web_keys {
                 $family(#[serde(with = "self::serde_keys")] $public),
             )*
 
-            #[cfg(feature = "ed25519")]
-            /// EdDSA using Ed25519
-            EdDSA,
         }
 
         $(
@@ -231,8 +221,6 @@ macro_rules! web_keys {
                         #[cfg($family_cfg)]
                         Self::$family(_) => KeyType::$key_type,
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => unimplemented!("EdDSA is not supported"),
                     #[allow(unreachable_patterns)]
                     _ => unreachable!(),
                 }
@@ -247,8 +235,6 @@ macro_rules! web_keys {
                         #[cfg($family_cfg)]
                         Self::$family(key) => key.parameters(),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => unimplemented!("EdDSA is not supported"),
                     #[allow(unreachable_patterns)]
                     _ => unreachable!(),
                 };
@@ -290,8 +276,6 @@ macro_rules! web_keys {
                         #[cfg($family_cfg)]
                         Self::$family($private_key) => ($to_public).map(PublicWebKey::$family),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => Ok(PublicWebKey::EdDSA),
                     #[allow(unreachable_patterns)]
                     _ => unreachable!(),
                 }
@@ -309,8 +293,6 @@ macro_rules! web_keys {
                             <$signing as FromFamilyKey<_>>::accepts(key)
                         }
                     )*
-                    #[cfg(feature = "ed25519")]
-                    (Self::EdDSA, AlgorithmIdentifier::EdDSA) => true,
                     _ => false,
                 }
             }
@@ -345,8 +327,6 @@ macro_rules! web_keys {
                             <$verifying as FromFamilyKey<_>>::accepts(key)
                         }
                     )*
-                    #[cfg(feature = "ed25519")]
-                    (Self::EdDSA, AlgorithmIdentifier::EdDSA) => true,
                     _ => false,
                 }
             }
@@ -382,9 +362,6 @@ macro_rules! web_keys {
                 $alg(#[serde(with = "self::serde_sigs")] $signing),
             )*
 
-            #[cfg(feature = "ed25519")]
-            /// EdDSA using Ed25519
-            EdDSA,
 
             #[cfg(feature = "none")]
             #[serde(rename = "none")]
@@ -410,8 +387,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         SigningWebKey::$alg(key) => Ok(key.into()),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    SigningWebKey::EdDSA => Ok(PrivateWebKey::EdDSA),
                     #[cfg(feature = "none")]
                     SigningWebKey::None => Err(JsonWebKeyError::UnsupportedAlgorithm(
                         AlgorithmIdentifier::None,
@@ -429,8 +404,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         Self::$alg(_) => AlgorithmIdentifier::$alg,
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => AlgorithmIdentifier::EdDSA,
                     #[cfg(feature = "none")]
                     Self::None => AlgorithmIdentifier::None,
                     #[allow(unreachable_patterns)]
@@ -446,8 +419,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         Self::$alg(key) => key.key_type(),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => unimplemented!("EdDSA is not supported"),
                     #[cfg(feature = "none")]
                     Self::None => NoneAlgorithm.key_type(),
                     #[allow(unreachable_patterns)]
@@ -464,8 +435,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         Self::$alg(key) => key.parameters(),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => unimplemented!("EdDSA is not supported"),
                     #[cfg(feature = "none")]
                     Self::None => NoneAlgorithm.parameters(),
                     #[allow(unreachable_patterns)]
@@ -493,9 +462,6 @@ macro_rules! web_keys {
                 $alg(#[serde(with = "self::serde_sigs")] $verifying),
             )*
 
-            #[cfg(feature = "ed25519")]
-            /// EdDSA using Ed25519
-            EdDSA,
 
             #[cfg(feature = "none")]
             #[serde(rename = "none")]
@@ -521,8 +487,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         VerifyingWebKey::$alg(key) => Ok(key.into()),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    VerifyingWebKey::EdDSA => Ok(PublicWebKey::EdDSA),
                     #[cfg(feature = "none")]
                     VerifyingWebKey::None => Err(JsonWebKeyError::UnsupportedAlgorithm(
                         AlgorithmIdentifier::None,
@@ -540,8 +504,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         Self::$alg(_) => AlgorithmIdentifier::$alg,
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => AlgorithmIdentifier::EdDSA,
                     #[cfg(feature = "none")]
                     Self::None => AlgorithmIdentifier::None,
                     #[allow(unreachable_patterns)]
@@ -557,8 +519,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         Self::$alg(key) => key.key_type(),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => unimplemented!("EdDSA is not supported"),
                     #[cfg(feature = "none")]
                     Self::None => NoneAlgorithm.key_type(),
                     #[allow(unreachable_patterns)]
@@ -575,8 +535,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         Self::$alg(key) => key.parameters(),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => unimplemented!("EdDSA is not supported"),
                     #[cfg(feature = "none")]
                     Self::None => NoneAlgorithm.parameters(),
                     #[allow(unreachable_patterns)]
@@ -601,8 +559,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         Self::$alg(key) => VerifyingWebKey::$alg(Keypair::verifying_key(key)),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => unimplemented!("EdDSA is not supported"),
                     #[cfg(feature = "none")]
                     Self::None => VerifyingWebKey::None,
                     #[allow(unreachable_patterns)]
@@ -618,8 +574,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         Self::$alg(key) => signing_public_jwk!($alg_family, key),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => Err(JsonWebKeyError::NoPublicKey),
                     #[cfg(feature = "none")]
                     Self::None => Err(JsonWebKeyError::NoPublicKey),
                     #[allow(unreachable_patterns)]
@@ -638,8 +592,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         Self::$alg(key) => sign_token!($sign, key, header, payload),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => unimplemented!("EdDSA is not supported"),
                     #[cfg(feature = "none")]
                     Self::None => NoneAlgorithm.try_sign_token(header, payload),
                     #[allow(unreachable_patterns)]
@@ -656,8 +608,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         Self::$alg(key) => signing_public_jwk!($alg_family, key),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => Err(JsonWebKeyError::NoPublicKey),
                     #[cfg(feature = "none")]
                     Self::None => Err(JsonWebKeyError::NoPublicKey),
                     #[allow(unreachable_patterns)]
@@ -677,8 +627,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         Self::$alg(key) => sign_token_with_rng!($sign, key, header, payload, rng),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => unimplemented!("EdDSA is not supported"),
                     #[cfg(feature = "none")]
                     Self::None => NoneAlgorithm.try_sign_token(header, payload),
                     #[allow(unreachable_patterns)]
@@ -700,8 +648,6 @@ macro_rules! web_keys {
                         #[cfg($alg_cfg)]
                         Self::$alg(key) => key.verify_token(header, payload, signature),
                     )*
-                    #[cfg(feature = "ed25519")]
-                    Self::EdDSA => unimplemented!("EdDSA is not supported"),
                     #[cfg(feature = "none")]
                     Self::None => NoneAlgorithm.verify_token(header, payload, signature),
                     #[allow(unreachable_patterns)]

@@ -209,7 +209,7 @@ impl AlgorithmIdentifier {
             Self::HS256 | Self::HS384 | Self::HS512 => cfg!(feature = "hmac"),
             Self::RS256 | Self::RS384 | Self::RS512 => cfg!(feature = "rsa"),
             Self::ES256 | Self::ES384 | Self::ES512 => cfg!(feature = "ecdsa"),
-            Self::EdDSA => false, //TODO: implement cfg!(feature = "ed25519"),
+            Self::EdDSA => false,
             Self::PS256 | Self::PS384 | Self::PS512 => cfg!(feature = "pss"),
             Self::MlDsa44 | Self::MlDsa65 | Self::MlDsa87 => cfg!(feature = "ml-dsa"),
         }
@@ -298,8 +298,6 @@ pub const AVAILABLE_ALGORITHMS: &[AlgorithmIdentifier] = &[
     AlgorithmIdentifier::ES384,
     #[cfg(feature = "p521")]
     AlgorithmIdentifier::ES512,
-    #[cfg(feature = "ed25519")]
-    AlgorithmIdentifier::EdDSA,
     #[cfg(feature = "pss")]
     AlgorithmIdentifier::PS256,
     #[cfg(feature = "pss")]

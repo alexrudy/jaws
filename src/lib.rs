@@ -67,6 +67,14 @@ pub use token::{Compact, Flat, FlatUnprotected};
 /// Module for re-exports of related crates
 ///
 /// Use these aliases to access related traits and types.
+///
+/// # Versioning
+///
+/// Some of these crates change quickly, so a minor release of JAWS may upgrade
+/// them to a new, incompatible version, even where their types appear in the
+/// JAWS API. Import them from this module, rather than depending on them
+/// directly, so that your version always matches the one JAWS uses. If your code
+/// must not break on such an upgrade, pin the minor version of JAWS.
 pub mod crypto {
     pub use digest;
     #[cfg(feature = "ecdsa")]

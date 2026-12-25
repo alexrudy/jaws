@@ -180,7 +180,7 @@ impl KeyType {
             KeyType::Octet => cfg!(feature = "hmac"),
             KeyType::Rsa => cfg!(feature = "rsa"),
             KeyType::EllipticCurve => cfg!(feature = "ecdsa"),
-            KeyType::OctetPairs => cfg!(feature = "ed25519"),
+            KeyType::OctetPairs => false,
             KeyType::AlgorithmKeyPair => cfg!(feature = "ml-dsa"),
         }
     }
@@ -875,10 +875,7 @@ mod test {
             KeyType::EllipticCurve.is_supported(),
             cfg!(feature = "ecdsa")
         );
-        assert_eq!(
-            KeyType::OctetPairs.is_supported(),
-            cfg!(feature = "ed25519")
-        );
+        assert!(!KeyType::OctetPairs.is_supported());
     }
 
     #[test]

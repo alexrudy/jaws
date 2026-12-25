@@ -35,9 +35,6 @@ use self::formats::TokenParseError;
 pub use self::formats::{Compact, Flat, FlatUnprotected, TokenFormat, TokenFormattingError};
 pub use self::state::{HasSignature, MaybeSigned, Signed, Unsigned, Unverified};
 
-#[allow(deprecated)]
-pub use self::state::Verified;
-
 /// A JWT Playload. Most payloads are JSON objects, which are serialized, and then converted
 /// to a base64url string. However, some payloads are empty, and are represented as an empty
 /// string, and therefore not base64url encoded.
@@ -236,7 +233,7 @@ let unverified = signed.unverify();
 println!("Token: {}", unverified.rendered().unwrap());
 ```
 
-Tokens can also be transitioned from the [`Unverified`] state to the [`Verified`] state
+Tokens can also be transitioned from the [`Unverified`] state to the [`Signed`] state
 by checking the signature. This is done with the [`Token::verify`] method:
 
 ```rust

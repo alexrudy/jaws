@@ -230,6 +230,7 @@ pub struct RegisteredClaims<ISS = String, SUB = String, AUD = Audience, JTI = St
 
 /// Represents errors that can occur during claim validation.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ClaimValidationError {
     /// The claims have expired.
     #[error("claims expired at {0}")]

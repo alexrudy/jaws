@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## [3.0.0-rc2.1](https://github.com/alexrudy/jaws/compare/v3.0.0-rc2...v3.0.0-rc2.1) - 2026-12-25
+
+### Other
+
+- Merge pull request #93 from alexrudy/chore/cleanups
+- Document cyrpto caveats
+- Clean up unused features
+- Fix handling of flat formats
+- Merge pull request #91 from alexrudy/bugfix/borrowed-strings
+- Fix payload serde support, and test all b64 serde types
+- Merge pull request #90 from alexrudy/bugfix/standard-claims
+- Properly support owned and borrowed strings in Base64 deserializers
+- Fix handling of X509 certificate fields
+- Fix hhandling of default claims
+- Merge pull request #88 from alexrudy/feat/crit-extensions
+- Reject unknown/unsupported extensions
+- JWKS with unknown keys in the top level object are accepted.
+- No longer renders symmetric keys as public JWKs
+- Merge pull request #83 from alexrudy/bugfix/re-rendered
+- Ensure that re-rendered tokens round-trip with their signatures.
+- When decoding JWKS, decode each key as a Value type first, and
+
 ### Removed
 
 - The `ed25519` feature and the `EdDSA` variants of the web key enums. EdDSA was never implemented, and using these variants could panic.

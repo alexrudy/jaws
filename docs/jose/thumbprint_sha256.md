@@ -4,4 +4,7 @@ X.509 certificate ([RFC 5280][RFC5280]) corresponding to the key used to digital
 the JWS. Note that certificate thumbprints are also sometimes known as
 certificate fingerprints. Use of this Header Parameter is OPTIONAL.
 
+This value is set explicitly. It is not derived from the signing key, because
+the certificate is needed to compute it, and the key alone does not provide it.
+
 [RFC5280]: https://tools.ietf.org/html/rfc5280

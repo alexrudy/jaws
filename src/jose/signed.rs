@@ -4,9 +4,9 @@ use sha2::Sha256;
 
 use crate::algorithms::AlgorithmIdentifier;
 
-use crate::key::{JsonWebKey, Thumbprint};
+use crate::key::JsonWebKey;
 
-use super::HeaderState;
+use super::{CertificateThumbprint, HeaderState};
 
 /// The registered fields of a JOSE header, which are interdependent
 /// with the signing key.
@@ -22,11 +22,11 @@ pub struct SignedHeader {
 
     #[doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/jose/thumbprint.md"))]
     #[serde(rename = "x5t", skip_serializing_if = "Option::is_none")]
-    pub(super) thumbprint: Option<Thumbprint<Sha1>>,
+    pub(super) thumbprint: Option<CertificateThumbprint<Sha1>>,
 
     #[doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/jose/thumbprint_sha256.md"))]
     #[serde(rename = "x5t#S256", skip_serializing_if = "Option::is_none")]
-    pub(super) thumbprint_sha256: Option<Thumbprint<Sha256>>,
+    pub(super) thumbprint_sha256: Option<CertificateThumbprint<Sha256>>,
 }
 
 impl HeaderState for SignedHeader {

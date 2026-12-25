@@ -5,6 +5,8 @@
 ### Fixed
 
 - Tokens are refused when their header has a `crit` parameter or a `b64` parameter, since JAWS implements no header extensions (RFC 7515 §4.1.11). Previously these were ignored, so a token with `"crit":["b64"],"b64":false` could verify.
+- Headers with an `x5c` certificate chain parse. Each certificate is kept as its DER bytes (`Certificate::new` and `Certificate::as_der`).
+- `x5t` and `x5t#S256` are no longer derived from the signing key, because the key does not provide the certificate they hash. The header holds a new `CertificateThumbprint`, which is separate from the RFC 7638 `Thumbprint` used for JWKs. `thumbprint()` and `thumbprint_sha256()` now take an `Option`, and `derived()` is gone for these fields. Set them with `Some(CertificateThumbprint::from_der(&der))`.
 
 ## [3.0.0-rc2](https://github.com/alexrudy/jaws/compare/v3.0.0-rc1...v3.0.0-rc2) - 2026-12-08
 

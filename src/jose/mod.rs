@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 
+use base64ct::{Base64, Base64UrlUnpadded, Encoding};
 use bytes::Bytes;
 
 use serde::{Deserialize, Serialize};
@@ -24,7 +25,7 @@ use crate::base64data::Base64JSON;
 
 #[cfg(feature = "fmt")]
 use crate::fmt;
-use crate::key::{JsonWebKey, JsonWebKeyError, Thumbprint};
+use crate::key::{JsonWebKey, JsonWebKeyError};
 
 mod derive;
 mod rendered;
@@ -36,12 +37,130 @@ pub use self::rendered::RenderedHeader;
 pub use self::signed::SignedHeader;
 pub use self::unsigned::UnsignedHeader;
 
-/// Stub type to represent an X.509 certificate
+/// An X.509 certificate from the `x5c` header parameter.
 ///
-/// This type should be replaced with a proper representation of an X.509
-/// certificate, but that is not yet implemeted for this library.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Certificate;
+/// The certificate is kept as its DER encoding and is not parsed. Parsing and
+/// validating the certificate chain is left to the caller, and an embedded certificate
+/// must not be trusted to verify a signature without that validation.
+///
+/// In the JSON header, each certificate is standard base64 (not base64url) with padding.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Certificate {
+    der: Vec<u8>,
+}
+
+impl Certificate {
+    /// Create a certificate from its DER encoding.
+    pub fn new(der: impl Into<Vec<u8>>) -> Self {
+        Self { der: der.into() }
+    }
+
+    /// The DER encoding of the certificate.
+    pub fn as_der(&self) -> &[u8] {
+        &self.der
+    }
+}
+
+impl Serialize for Certificate {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(&Base64::encode_string(&self.der))
+    }
+}
+
+impl<'de> Deserialize<'de> for Certificate {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let encoded = String::deserialize(deserializer)?;
+        let der = Base64::decode_vec(&encoded).map_err(serde::de::Error::custom)?;
+        Ok(Self { der })
+    }
+}
+
+/// The digest of an X.509 certificate's DER encoding, as used by the `x5t` and
+/// `x5t#S256` header parameters.
+///
+/// This is distinct from [crate::key::Thumbprint], which is the RFC 7638 digest of a JWK. A
+/// certificate thumbprint needs the certificate, so it cannot be derived from a key.
+#[derive(Debug, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
+pub struct CertificateThumbprint<Digest> {
+    thumbprint: String,
+    digest: std::marker::PhantomData<Digest>,
+}
+
+impl<Digest> CertificateThumbprint<Digest> {
+    /// Create a certificate thumbprint from a base64url-encoded digest.
+    pub fn new(thumbprint: String) -> Self {
+        Self {
+            thumbprint,
+            digest: std::marker::PhantomData,
+        }
+    }
+
+    /// The base64url-encoded digest.
+    pub fn as_str(&self) -> &str {
+        &self.thumbprint
+    }
+}
+
+impl<Digest> CertificateThumbprint<Digest>
+where
+    Digest: digest::Digest,
+{
+    /// Compute the thumbprint of a certificate from its DER encoding.
+    pub fn from_der(der: &[u8]) -> Self {
+        let digest = Digest::digest(der);
+        Self::new(Base64UrlUnpadded::encode_string(&digest))
+    }
+}
+
+impl<Digest> Clone for CertificateThumbprint<Digest> {
+    fn clone(&self) -> Self {
+        Self::new(self.thumbprint.clone())
+    }
+}
+
+impl<Digest> std::hash::Hash for CertificateThumbprint<Digest> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.thumbprint.hash(state);
+    }
+}
+
+impl<Digest> PartialEq for CertificateThumbprint<Digest> {
+    fn eq(&self, other: &Self) -> bool {
+        self.thumbprint == other.thumbprint
+    }
+}
+
+impl<Digest> Eq for CertificateThumbprint<Digest> {}
+
+impl<Digest> std::fmt::Display for CertificateThumbprint<Digest> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.thumbprint)
+    }
+}
+
+impl<Digest> Serialize for CertificateThumbprint<Digest> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(&self.thumbprint)
+    }
+}
+
+impl<'de, Digest> Deserialize<'de> for CertificateThumbprint<Digest> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        String::deserialize(deserializer).map(Self::new)
+    }
+}
 
 /// The state of a JOSE header with respect to its signature.
 pub trait HeaderState {
@@ -209,8 +328,8 @@ impl<H> Header<H, UnsignedHeader> {
         let state = SignedHeader {
             algorithm,
             json_web_key: self.state.key.render(public)?,
-            thumbprint: self.state.thumbprint.render(public)?,
-            thumbprint_sha256: self.state.thumbprint_sha256.render(public)?,
+            thumbprint: self.state.thumbprint,
+            thumbprint_sha256: self.state.thumbprint_sha256,
         };
 
         Ok(Header {
@@ -437,13 +556,13 @@ impl<'h, H> HeaderAccess<'h, H, UnsignedHeader> {
     }
 
     #[doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/jose/thumbprint.md"))]
-    pub fn thumbprint(&self) -> &'h DeriveFromKey<Thumbprint<Sha1>> {
-        &self.header.state.thumbprint
+    pub fn thumbprint(&self) -> Option<&'h CertificateThumbprint<Sha1>> {
+        self.header.state.thumbprint.as_ref()
     }
 
     #[doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/jose/thumbprint_sha256.md"))]
-    pub fn thumbprint_sha256(&self) -> &'h DeriveFromKey<Thumbprint<Sha256>> {
-        &self.header.state.thumbprint_sha256
+    pub fn thumbprint_sha256(&self) -> Option<&'h CertificateThumbprint<Sha256>> {
+        self.header.state.thumbprint_sha256.as_ref()
     }
 }
 
@@ -459,12 +578,12 @@ impl<'h, H> HeaderAccess<'h, H, SignedHeader> {
     }
 
     #[doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/jose/thumbprint.md"))]
-    pub fn thumbprint(&self) -> Option<&'h Thumbprint<Sha1>> {
+    pub fn thumbprint(&self) -> Option<&'h CertificateThumbprint<Sha1>> {
         self.header.state.thumbprint.as_ref()
     }
 
     #[doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/jose/thumbprint_sha256.md"))]
-    pub fn thumbprint_sha256(&self) -> Option<&'h Thumbprint<Sha256>> {
+    pub fn thumbprint_sha256(&self) -> Option<&'h CertificateThumbprint<Sha256>> {
         self.header.state.thumbprint_sha256.as_ref()
     }
 }
@@ -481,12 +600,12 @@ impl<'h, H> HeaderAccess<'h, H, RenderedHeader> {
     }
 
     #[doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/jose/thumbprint.md"))]
-    pub fn thumbprint(&self) -> Option<&'h Thumbprint<Sha1>> {
+    pub fn thumbprint(&self) -> Option<&'h CertificateThumbprint<Sha1>> {
         self.header.state.thumbprint.as_ref()
     }
 
     #[doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/jose/thumbprint_sha256.md"))]
-    pub fn thumbprint_sha256(&self) -> Option<&'h Thumbprint<Sha256>> {
+    pub fn thumbprint_sha256(&self) -> Option<&'h CertificateThumbprint<Sha256>> {
         self.header.state.thumbprint_sha256.as_ref()
     }
 }
@@ -572,12 +691,12 @@ impl<'h, H> HeaderAccessMut<'h, H, UnsignedHeader> {
     }
 
     #[doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/jose/thumbprint.md"))]
-    pub fn thumbprint(self) -> &'h mut DeriveFromKey<Thumbprint<Sha1>> {
+    pub fn thumbprint(self) -> &'h mut Option<CertificateThumbprint<Sha1>> {
         &mut self.header.state.thumbprint
     }
 
     #[doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/jose/thumbprint_sha256.md"))]
-    pub fn thumbprint_sha256(self) -> &'h mut DeriveFromKey<Thumbprint<Sha256>> {
+    pub fn thumbprint_sha256(self) -> &'h mut Option<CertificateThumbprint<Sha256>> {
         &mut self.header.state.thumbprint_sha256
     }
 }

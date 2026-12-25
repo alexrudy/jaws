@@ -292,15 +292,17 @@ where
                     where
                         A: serde::de::SeqAccess<'de>,
                     {
+                        // Read each element into a buffer, then decode the buffer. Decoding straight
+                        // from the sequence can loop forever: a deserializer may not advance past an
+                        // element that fails to decode (such as `[` where a map was expected), so the
+                        // next attempt fails at the same position. Errors from reading the buffer mean
+                        // the input itself is broken, so they are returned rather than skipped.
                         let mut keys = Vec::new();
-                        loop {
-                            match seq.next_element() {
-                                Ok(Some(key)) => keys.push(key),
-                                Ok(None) => break,
-                                Err(e) => {
-                                    // Ignore unknown/undeserialiable keys according to RFC 7517
-                                    tracing::warn!("Skipping failed key in JWKS: {}", e);
-                                }
+                        while let Some(element) = seq.next_element::<serde_json::Value>()? {
+                            match Identified::<K>::deserialize(element) {
+                                Ok(key) => keys.push(key),
+                                // Ignore unknown/undeserialiable keys according to RFC 7517
+                                Err(e) => tracing::warn!("Skipping failed key in JWKS: {}", e),
                             }
                         }
                         Ok(JWKSKeys(keys))
@@ -564,6 +566,35 @@ mod roundtrip_tests {
             )
             .unwrap(),
             JwkSet::default()
+        );
+    }
+
+    /// Parse `source` on a helper thread, so a parser that never returns fails the test
+    /// instead of hanging the test run.
+    fn parse_key_set_with_timeout(source: &'static str) -> Option<JwkSet<PublicWebKey>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(serde_json::from_str(source).ok());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("JWKS parsing did not return")
+    }
+
+    #[test]
+    fn key_set_truncated_input_is_an_error() {
+        assert!(parse_key_set_with_timeout(r#"{"keys":["#).is_none());
+        assert!(parse_key_set_with_timeout(r#"{"keys":[{"kid":"x""#).is_none());
+    }
+
+    #[test]
+    fn key_set_skips_elements_of_the_wrong_type() {
+        assert_eq!(
+            parse_key_set_with_timeout(r#"{"keys":[[1]]}"#),
+            Some(JwkSet::default())
+        );
+        assert_eq!(
+            parse_key_set_with_timeout(r#"{"keys":[1, [1], {"kty":"banana"}]}"#),
+            Some(JwkSet::default())
         );
     }
 }

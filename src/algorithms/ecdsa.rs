@@ -329,6 +329,18 @@ where
     }
 }
 
+impl<C> crate::key::SerializePublicJWK for ecdsa::SigningKey<C>
+where
+    C: JwkCurve + EcdsaCurve + CurveArithmetic,
+    Scalar<C>: Invert<Output = CtOption<Scalar<C>>>,
+    AffinePoint<C>: FromSec1Point<C> + ToSec1Point<C>,
+    FieldBytesSize<C>: ModulusSize,
+{
+    fn public_parameters(&self) -> Parameters {
+        Keypair::verifying_key(self).parameters()
+    }
+}
+
 impl<C> crate::key::DeserializeJWK for ecdsa::SigningKey<C>
 where
     C: JwkCurve + EcdsaCurve + CurveArithmetic + AssociatedOid,
@@ -395,6 +407,10 @@ where
     S: SignatureEncoding,
     Self: RandomizedDigestSigner<C::Digest, S> + crate::algorithms::DynJsonWebAlgorithm,
 {
+    fn public_jwk(&self) -> Result<crate::key::JsonWebKey, crate::key::JsonWebKeyError> {
+        crate::key::SerializePublicJWK::to_public_jwk(self)
+    }
+
     fn try_sign_token(
         &self,
         header: &str,
@@ -475,6 +491,12 @@ impl From<ecdsa::SigningKey<NistP521>> for SigningKey {
     }
 }
 
+impl crate::key::SerializePublicJWK for SigningKey {
+    fn public_parameters(&self) -> Parameters {
+        Keypair::verifying_key(self).parameters()
+    }
+}
+
 impl Keypair for SigningKey {
     type VerifyingKey = VerifyingKey;
 
@@ -548,6 +570,10 @@ impl DeserializeJWK for SigningKey {
 }
 
 impl crate::algorithms::TokenSigner for SigningKey {
+    fn public_jwk(&self) -> Result<crate::key::JsonWebKey, crate::key::JsonWebKeyError> {
+        crate::key::SerializePublicJWK::to_public_jwk(self)
+    }
+
     fn try_sign_token(
         &self,
         header: &str,

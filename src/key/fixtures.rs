@@ -15,11 +15,9 @@
     allow(dead_code)
 )]
 
-use signature::Keypair;
-
 use crate::algorithms::AlgorithmIdentifier as Alg;
 
-use super::{PrivateWebKey, PublicWebKey};
+use super::{JsonWebKey, PrivateWebKey, PublicWebKey};
 
 /// A JWS header (base64url) used when signing in tests.
 #[cfg(any(
@@ -80,9 +78,17 @@ pub(crate) struct Fixture {
 }
 
 impl Fixture {
-    /// The public half of this fixture.
+    /// The verifying half of this fixture.
+    ///
+    /// Asymmetric keys give their public key. A symmetric key has no public half, so its
+    /// verifying key is built from the shared secret, as a verifier would receive it.
     pub(crate) fn public(&self) -> PublicWebKey {
-        self.key.verifying_key()
+        match self.key.public_key() {
+            Ok(public) => public,
+            Err(_) => JsonWebKey::build(&self.key)
+                .deserialize_key()
+                .expect("symmetric verifying key"),
+        }
     }
 
     /// Whether this fixture contains secret material even in its public form.

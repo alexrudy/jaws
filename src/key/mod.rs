@@ -12,7 +12,6 @@ use serde::{
     Deserialize, Serialize, de,
     ser::{self, SerializeMap},
 };
-use signature::Keypair;
 use signature::SignatureEncoding;
 
 mod jwk;
@@ -93,6 +92,10 @@ pub enum JsonWebKeyError {
     /// Unsupported algorithm error
     #[error("unsupported algorithm: {0:?}")]
     UnsupportedAlgorithm(AlgorithmIdentifier),
+
+    /// The key has no public JWK. Symmetric keys are never published.
+    #[error("key has no public JWK (symmetric keys have no public half)")]
+    NoPublicKey,
 }
 
 /// Returns the key type as a string.
@@ -422,6 +425,10 @@ pub trait SerializeJWK: DynJwkKeyType {
 }
 
 /// Trait for keys which can be serialized as a public JWK.
+///
+/// This trait is only implemented for asymmetric keys. A symmetric key (such as an
+/// HMAC key) has no public half: its only JWK form contains the secret, so it must
+/// never be published, and it does not implement this trait.
 pub trait SerializePublicJWK: DynJwkKeyType {
     /// Return a list of parameters to be serialized in the JWK.
     fn public_parameters(&self) -> Parameters;
@@ -432,16 +439,6 @@ pub trait SerializePublicJWK: DynJwkKeyType {
             key_type: self.key_type().to_string(),
             parameters: self.public_parameters(),
         })
-    }
-}
-
-impl<K> SerializePublicJWK for K
-where
-    K: Keypair + DynJwkKeyType,
-    K::VerifyingKey: SerializeJWK,
-{
-    fn public_parameters(&self) -> Parameters {
-        self.verifying_key().parameters()
     }
 }
 
@@ -483,20 +480,18 @@ pub trait DeserializeJWK: DynJwkKeyType + Sized {
     }
 }
 
-/// Trait for building values derived from a key.
-pub trait BuildFromKey<Key: ?Sized> {
-    /// Build a value from a key.
-    fn derive_from_key(key: &Key) -> Result<Self, JsonWebKeyError>
-    where
-        Self: Sized;
+/// Trait for building values derived from a key's public JWK.
+///
+/// The public JWK is always produced by a signing key's `public_jwk` method, which
+/// fails for symmetric keys. Implementations therefore never see secret material.
+pub trait BuildFromPublicKey: Sized {
+    /// Build a value from the public JWK of a key.
+    fn derive_from_public_key(public: &JsonWebKey) -> Result<Self, JsonWebKeyError>;
 }
 
-impl<Key> BuildFromKey<Key> for JsonWebKey
-where
-    Key: SerializePublicJWK + ?Sized,
-{
-    fn derive_from_key(key: &Key) -> Result<Self, JsonWebKeyError> {
-        Ok(JsonWebKey::build_public(key))
+impl BuildFromPublicKey for JsonWebKey {
+    fn derive_from_public_key(public: &JsonWebKey) -> Result<Self, JsonWebKeyError> {
+        Ok(public.clone())
     }
 }
 
@@ -698,14 +693,12 @@ where
     }
 }
 
-impl<Digest, Key> BuildFromKey<Key> for Thumbprint<Digest>
+impl<Digest> BuildFromPublicKey for Thumbprint<Digest>
 where
-    Key: SerializePublicJWK + ?Sized,
     Digest: digest::Digest,
 {
-    fn derive_from_key(key: &Key) -> Result<Thumbprint<Digest>, JsonWebKeyError> {
-        let jwk = JsonWebKey::derive_from_key(key)?;
-        Thumbprint::from_jwk(&jwk)
+    fn derive_from_public_key(public: &JsonWebKey) -> Result<Thumbprint<Digest>, JsonWebKeyError> {
+        Thumbprint::from_jwk(public)
     }
 }
 
@@ -1007,7 +1000,8 @@ mod test {
             .into_iter()
             .filter(|f| !f.is_symmetric())
         {
-            let jwk = JsonWebKey::build_public(&f.key);
+            let signing = f.key.clone().into_signing_key(f.algorithms[0]).unwrap();
+            let jwk = signing.public_jwk().unwrap();
 
             for member in fixtures::PRIVATE_MEMBERS {
                 assert!(
@@ -1020,6 +1014,33 @@ mod test {
             // Same thing as building from the public key.
             let from_public = JsonWebKey::build(&f.public());
             assert_eq!(jwk.parameters(), from_public.parameters(), "{}", f.label);
+        }
+    }
+
+    #[test]
+    fn signer_public_jwk_matches_the_public_key() {
+        // Every signing algorithm must expose its public key, or fail for symmetric keys.
+        // A missing override would otherwise fail only at signing time.
+        for f in fixtures::private_keys() {
+            let public = JsonWebKey::build(&f.public());
+            for &alg in &f.algorithms {
+                let signing = f.key.clone().into_signing_key(alg).unwrap();
+                match signing.public_jwk() {
+                    Ok(jwk) => {
+                        assert!(!f.is_symmetric(), "{}: {alg:?}", f.label);
+                        assert_eq!(
+                            jwk.parameters(),
+                            public.parameters(),
+                            "{}: {alg:?}",
+                            f.label
+                        );
+                    }
+                    Err(err) => {
+                        assert!(f.is_symmetric(), "{}: {alg:?}: {err}", f.label);
+                        assert!(matches!(err, JsonWebKeyError::NoPublicKey), "{}", f.label);
+                    }
+                }
+            }
         }
     }
 
@@ -1209,9 +1230,14 @@ mod test {
                 let public = thumbprint(&JsonWebKey::build(&f.public()));
                 assert_eq!(private, public, "{}", f.label);
 
-                // Derived from the key directly, too.
-                let derived: Thumbprint<Sha256> = Thumbprint::derive_from_key(&f.key).unwrap();
-                assert_eq!(derived, public, "{}", f.label);
+                // Derived from a signing key's public JWK, too. Symmetric keys have none.
+                if !f.is_symmetric() {
+                    let signing = f.key.clone().into_signing_key(f.algorithms[0]).unwrap();
+                    let jwk = signing.public_jwk().unwrap();
+                    let derived: Thumbprint<Sha256> =
+                        Thumbprint::derive_from_public_key(&jwk).unwrap();
+                    assert_eq!(derived, public, "{}", f.label);
+                }
             }
         }
 

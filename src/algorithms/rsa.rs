@@ -34,6 +34,7 @@ use crate::SignatureBytes;
 use crate::key::DeserializeJWK;
 use crate::key::KeyType;
 use crate::key::Parameters;
+use crate::key::SerializeJWK;
 
 impl crate::key::JWKeyType for rsa::PublicKey {
     const KEY_TYPE: KeyType = KeyType::Rsa;
@@ -214,6 +215,15 @@ where
     }
 }
 
+impl<D> crate::key::SerializePublicJWK for rsa::pkcs1v15::SigningKey<D>
+where
+    D: digest::Digest,
+{
+    fn public_parameters(&self) -> Parameters {
+        signature::Keypair::verifying_key(self).parameters()
+    }
+}
+
 impl<D> crate::key::DeserializeJWK for rsa::pkcs1v15::SigningKey<D>
 where
     D: digest::Digest + AssociatedOid,
@@ -371,6 +381,16 @@ where
 }
 
 #[cfg(feature = "pss")]
+impl<D> crate::key::SerializePublicJWK for rsa::pss::SigningKey<D>
+where
+    D: signature::digest::Digest,
+{
+    fn public_parameters(&self) -> Parameters {
+        signature::Keypair::verifying_key(self).parameters()
+    }
+}
+
+#[cfg(feature = "pss")]
 impl<D> crate::key::DeserializeJWK for rsa::pss::SigningKey<D>
 where
     D: signature::digest::Digest,
@@ -392,6 +412,10 @@ where
     S: signature::SignatureEncoding,
     Self: RandomizedDigestSigner<D, S> + crate::algorithms::DynJsonWebAlgorithm,
 {
+    fn public_jwk(&self) -> Result<crate::key::JsonWebKey, crate::key::JsonWebKeyError> {
+        crate::key::SerializePublicJWK::to_public_jwk(self)
+    }
+
     fn try_sign_token(
         &self,
         header: &str,

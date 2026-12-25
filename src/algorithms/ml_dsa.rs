@@ -106,12 +106,25 @@ ml_dsa_algorithm!(MlDsa44, MlDsa44);
 ml_dsa_algorithm!(MlDsa65, MlDsa65);
 ml_dsa_algorithm!(MlDsa87, MlDsa87);
 
+impl<P> crate::key::SerializePublicJWK for ::ml_dsa::SigningKey<P>
+where
+    P: MlDsaParams,
+    ::ml_dsa::VerifyingKey<P>: JsonWebAlgorithm,
+{
+    fn public_parameters(&self) -> Parameters {
+        Keypair::verifying_key(self).parameters()
+    }
+}
+
 impl<P> TokenSigner<Signature<P>> for ::ml_dsa::SigningKey<P>
 where
     P: MlDsaParams,
     Self: JsonWebAlgorithm,
     ::ml_dsa::VerifyingKey<P>: JsonWebAlgorithm,
 {
+    fn public_jwk(&self) -> Result<crate::key::JsonWebKey, crate::key::JsonWebKeyError> {
+        crate::key::SerializePublicJWK::to_public_jwk(self)
+    }
     fn try_sign_token(
         &self,
         header: &str,
@@ -127,6 +140,9 @@ where
     Self: JsonWebAlgorithm,
     ::ml_dsa::VerifyingKey<P>: JsonWebAlgorithm,
 {
+    fn public_jwk(&self) -> Result<crate::key::JsonWebKey, crate::key::JsonWebKeyError> {
+        crate::key::SerializePublicJWK::to_public_jwk(self)
+    }
     fn try_sign_token(
         &self,
         header: &str,

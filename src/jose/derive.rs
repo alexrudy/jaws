@@ -2,7 +2,7 @@ use serde::Serialize;
 use serde_json::json;
 use signature::Error as SignatureError;
 
-use crate::key::BuildFromKey;
+use crate::key::{BuildFromPublicKey, JsonWebKey, JsonWebKeyError};
 
 /// A builder for the registered JOSE header fields for using JWTs,
 /// when those fields are derived from the signing key.
@@ -53,16 +53,25 @@ where
 }
 
 impl<Value> DeriveFromKey<Value> {
-    pub(super) fn render<K>(self, key: &K) -> Result<Option<Value>, SignatureError>
+    /// Render this field, deriving it from the signing key's public JWK when requested.
+    ///
+    /// `public` is only called for [`DeriveFromKey::Derived`], so a symmetric key can
+    /// still sign a token that doesn't derive any fields from the key.
+    pub(super) fn render(
+        self,
+        public: &dyn Fn() -> Result<JsonWebKey, JsonWebKeyError>,
+    ) -> Result<Option<Value>, SignatureError>
     where
-        Value: BuildFromKey<K>,
-        K: ?Sized,
+        Value: BuildFromPublicKey,
     {
         match self {
             DeriveFromKey::Omit => Ok(None),
-            DeriveFromKey::Derived => Ok(Some(
-                Value::derive_from_key(key).map_err(SignatureError::from_source)?,
-            )),
+            DeriveFromKey::Derived => {
+                let public = public().map_err(SignatureError::from_source)?;
+                Ok(Some(
+                    Value::derive_from_public_key(&public).map_err(SignatureError::from_source)?,
+                ))
+            }
             DeriveFromKey::Explicit(value) => Ok(Some(value)),
         }
     }

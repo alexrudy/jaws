@@ -19,12 +19,12 @@ use sha2::Sha256;
 use signature::SignatureEncoding;
 use url::Url;
 
-use crate::algorithms::{AlgorithmIdentifier, DynJsonWebAlgorithm};
+use crate::algorithms::AlgorithmIdentifier;
 use crate::base64data::Base64JSON;
 
 #[cfg(feature = "fmt")]
 use crate::fmt;
-use crate::key::{JsonWebKey, SerializePublicJWK, Thumbprint};
+use crate::key::{JsonWebKey, JsonWebKeyError, Thumbprint};
 
 mod derive;
 mod rendered;
@@ -198,18 +198,19 @@ impl<H> Header<H, UnsignedHeader> {
     }
 
     /// Construct the JOSE header from the builder and signing key.
-    pub(crate) fn into_signed_header<A>(
+    ///
+    /// `public` supplies the signing key's public JWK, and is only called when a field
+    /// is derived from the key.
+    pub(crate) fn into_signed_header(
         self,
-        key: &A,
-    ) -> Result<Header<H, SignedHeader>, signature::Error>
-    where
-        A: DynJsonWebAlgorithm + SerializePublicJWK + ?Sized,
-    {
+        algorithm: AlgorithmIdentifier,
+        public: &dyn Fn() -> Result<JsonWebKey, JsonWebKeyError>,
+    ) -> Result<Header<H, SignedHeader>, signature::Error> {
         let state = SignedHeader {
-            algorithm: key.identifier(),
-            json_web_key: self.state.key.render(key)?,
-            thumbprint: self.state.thumbprint.render(key)?,
-            thumbprint_sha256: self.state.thumbprint_sha256.render(key)?,
+            algorithm,
+            json_web_key: self.state.key.render(public)?,
+            thumbprint: self.state.thumbprint.render(public)?,
+            thumbprint_sha256: self.state.thumbprint_sha256.render(public)?,
         };
 
         Ok(Header {

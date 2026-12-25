@@ -17,8 +17,8 @@ use crate::{
 };
 
 use super::{
-    DeserializeJWK, DynJwkKeyType, IntoSigningKey, IntoVerifyingKey, JsonWebKeyError, KeyType,
-    Parameters, SerializeJWK, UnsupportedAlgorithmError,
+    DeserializeJWK, DynJwkKeyType, IntoSigningKey, IntoVerifyingKey, JsonWebKey, JsonWebKeyError,
+    KeyType, Parameters, SerializeJWK, UnsupportedAlgorithmError,
 };
 
 #[cfg(any(
@@ -34,6 +34,26 @@ pub(crate) trait FromFamilyKey<K>: Sized {
 
     /// Convert the key, returning `None` if this algorithm can't use it.
     fn from_family_key(key: K) -> Option<Self>;
+}
+
+/// The public JWK of one signing key, chosen by its algorithm family.
+///
+/// Symmetric families (HMAC) have no public half, so they fail rather than
+/// return their secret. Asymmetric families serialize their public key.
+#[cfg(any(
+    feature = "hmac",
+    feature = "rsa",
+    feature = "ecdsa",
+    feature = "ml-dsa"
+))]
+macro_rules! signing_public_jwk {
+    (HMac, $key:ident) => {{
+        let _ = $key;
+        Err(JsonWebKeyError::NoPublicKey)
+    }};
+    ($family:ident, $key:ident) => {
+        crate::key::SerializePublicJWK::to_public_jwk($key)
+    };
 }
 
 /// Sign without a source of randomness.
@@ -259,17 +279,19 @@ macro_rules! web_keys {
             }
         }
 
-        impl Keypair for PrivateWebKey {
-            type VerifyingKey = PublicWebKey;
-
-            fn verifying_key(&self) -> Self::VerifyingKey {
+        impl PrivateWebKey {
+            /// The public half of this key.
+            ///
+            /// Symmetric keys have no public half, so this fails for them with
+            /// [`JsonWebKeyError::NoPublicKey`] rather than returning the secret.
+            pub fn public_key(&self) -> Result<PublicWebKey, JsonWebKeyError> {
                 match self {
                     $(
                         #[cfg($family_cfg)]
-                        Self::$family($private_key) => PublicWebKey::$family($to_public),
+                        Self::$family($private_key) => ($to_public).map(PublicWebKey::$family),
                     )*
                     #[cfg(feature = "ed25519")]
-                    Self::EdDSA => PublicWebKey::EdDSA,
+                    Self::EdDSA => Ok(PublicWebKey::EdDSA),
                     #[allow(unreachable_patterns)]
                     _ => unreachable!(),
                 }
@@ -590,6 +612,21 @@ macro_rules! web_keys {
         }
 
         impl TokenSigner<SignatureBytes> for SigningWebKey {
+            fn public_jwk(&self) -> Result<JsonWebKey, JsonWebKeyError> {
+                match self {
+                    $(
+                        #[cfg($alg_cfg)]
+                        Self::$alg(key) => signing_public_jwk!($alg_family, key),
+                    )*
+                    #[cfg(feature = "ed25519")]
+                    Self::EdDSA => Err(JsonWebKeyError::NoPublicKey),
+                    #[cfg(feature = "none")]
+                    Self::None => Err(JsonWebKeyError::NoPublicKey),
+                    #[allow(unreachable_patterns)]
+                    _ => unreachable!(),
+                }
+            }
+
             #[allow(unused_variables)]
             fn try_sign_token(
                 &self,
@@ -613,6 +650,21 @@ macro_rules! web_keys {
 
         #[cfg(feature = "rand")]
         impl RandomizedTokenSigner<SignatureBytes> for SigningWebKey {
+            fn public_jwk(&self) -> Result<JsonWebKey, JsonWebKeyError> {
+                match self {
+                    $(
+                        #[cfg($alg_cfg)]
+                        Self::$alg(key) => signing_public_jwk!($alg_family, key),
+                    )*
+                    #[cfg(feature = "ed25519")]
+                    Self::EdDSA => Err(JsonWebKeyError::NoPublicKey),
+                    #[cfg(feature = "none")]
+                    Self::None => Err(JsonWebKeyError::NoPublicKey),
+                    #[allow(unreachable_patterns)]
+                    _ => unreachable!(),
+                }
+            }
+
             #[allow(unused_variables)]
             fn try_sign_token(
                 &self,
@@ -735,7 +787,7 @@ web_keys! {
             key_type: Octet,
             private: crate::algorithms::hmac::HmacKey,
             public: crate::algorithms::hmac::HmacKey,
-            public_key: |key| key.clone(),
+            public_key: |_key| Err(JsonWebKeyError::NoPublicKey),
         }
         Rsa {
             doc: "RSA Key",
@@ -744,7 +796,7 @@ web_keys! {
             key_type: Rsa,
             private: rsa::PrivateKey,
             public: rsa::PublicKey,
-            public_key: |key| key.to_public_key(),
+            public_key: |key| Ok(key.to_public_key()),
         }
         EcDsa {
             doc: "ECDSA Key",
@@ -753,7 +805,7 @@ web_keys! {
             key_type: EllipticCurve,
             private: crate::algorithms::ecdsa::SigningKey,
             public: crate::algorithms::ecdsa::VerifyingKey,
-            public_key: |key| key.verifying_key(),
+            public_key: |key| Ok(key.verifying_key()),
         }
         MlDsa {
             doc: "ML-DSA Key",
@@ -762,7 +814,7 @@ web_keys! {
             key_type: AlgorithmKeyPair,
             private: crate::algorithms::ml_dsa::SigningKey,
             public: crate::algorithms::ml_dsa::VerifyingKey,
-            public_key: |key| key.verifying_key(),
+            public_key: |key| Ok(key.verifying_key()),
         }
     }
     algorithms {

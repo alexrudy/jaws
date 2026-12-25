@@ -34,22 +34,49 @@ pub mod jiff_jwt_serde {
         timestamp.as_second().serialize(serializer)
     }
 
-    /// Deserializer for [jiff::Timestamp] values as `i64` seconds since the Unix epoch.
+    /// A NumericDate from RFC 7519 section 2: seconds since the Unix epoch, which
+    /// may include a fractional part.
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum NumericDate {
+        Integer(i64),
+        Fractional(f64),
+    }
+
+    impl NumericDate {
+        fn into_timestamp<E: de::Error>(self) -> Result<jiff::Timestamp, E> {
+            match self {
+                NumericDate::Integer(secs) => jiff::Timestamp::from_second(secs).map_err(E::custom),
+                NumericDate::Fractional(secs) => {
+                    if !secs.is_finite() {
+                        return Err(E::custom("NumericDate must be a finite number"));
+                    }
+                    let whole = secs.trunc();
+                    let nanos = ((secs - whole) * 1e9).round() as i64;
+                    jiff::Timestamp::from_second(whole as i64)
+                        .and_then(|t| t.checked_add(jiff::SignedDuration::from_nanos(nanos)))
+                        .map_err(E::custom)
+                }
+            }
+        }
+    }
+
+    /// Deserializer for [jiff::Timestamp] values as seconds since the Unix epoch.
     ///
+    /// Accepts both integer and fractional seconds, as RFC 7519 allows.
     /// This is the format used in JWT claims.
     pub fn deserialize<'de, D>(deserializer: D) -> Result<jiff::Timestamp, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        i64::deserialize(deserializer)
-            .and_then(|t| jiff::Timestamp::from_second(t).map_err(de::Error::custom))
+        NumericDate::deserialize(deserializer).and_then(NumericDate::into_timestamp)
     }
 
     /// Serializer/deserializer for [jiff::Timestamp] values.
     ///
     /// Use via `with = "jaws::claims::jiff_jwt_serde::opt"` on an `Option<Timestamp>` field.
     pub mod opt {
-        use serde::{Deserialize, Serialize, de};
+        use serde::{Deserialize, Serialize};
 
         /// Serializer for `Option<jiff::Timestamp>` values as `i64` seconds since the Unix epoch.
         ///
@@ -64,27 +91,66 @@ pub mod jiff_jwt_serde {
             timestamp.map(|t| t.as_second()).serialize(serializer)
         }
 
-        /// Deserializer for `Option<jiff::Timestamp>` values as `i64` seconds since the Unix epoch.
+        /// Deserializer for `Option<jiff::Timestamp>` values as seconds since the Unix epoch.
         ///
+        /// Accepts both integer and fractional seconds, as RFC 7519 allows.
         /// This is the format used in JWT claims.
         pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<jiff::Timestamp>, D::Error>
         where
             D: serde::Deserializer<'de>,
         {
-            Option::deserialize(deserializer).and_then(|t: Option<i64>| {
-                t.map(jiff::Timestamp::from_second)
-                    .transpose()
-                    .map_err(de::Error::custom)
-            })
+            Option::<super::NumericDate>::deserialize(deserializer)?
+                .map(super::NumericDate::into_timestamp::<D::Error>)
+                .transpose()
         }
     }
 }
+/// The audience claim, `aud`, from RFC 7519 section 4.1.3.
+///
+/// The claim may be a single string or an array of strings. A single string
+/// round-trips as a string, and an array round-trips as an array.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Audience {
+    /// A single audience, serialized as a JSON string.
+    One(String),
+    /// Several audiences, serialized as a JSON array.
+    Many(Vec<String>),
+}
+
+/// The default is an empty array. Serde needs `Default` for the generic
+/// `aud` field, but an absent `aud` is `None`, so this value is not
+/// normally produced.
+impl Default for Audience {
+    fn default() -> Self {
+        Audience::Many(Vec::new())
+    }
+}
+
+impl From<String> for Audience {
+    fn from(value: String) -> Self {
+        Audience::One(value)
+    }
+}
+
+impl From<&str> for Audience {
+    fn from(value: &str) -> Self {
+        Audience::One(value.to_string())
+    }
+}
+
+impl From<Vec<String>> for Audience {
+    fn from(value: Vec<String>) -> Self {
+        Audience::Many(value)
+    }
+}
+
 /// The signed header values for the JWS which are common to each
 /// request.
 ///
 /// Fields which are `None` are left out of the regsitered header.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct RegisteredClaims<ISS = String, SUB = String, AUD = String, JTI = String> {
+pub struct RegisteredClaims<ISS = String, SUB = String, AUD = Audience, JTI = String> {
     /// Claim issuer identifies the principal that issued the
     /// JWT.  The processing of this claim is generally application specific.
     /// The "iss" value is a case-sensitive string containing a StringOrURI
@@ -186,7 +252,7 @@ impl<ISS, SUB, AUD, JTI> RegisteredClaims<ISS, SUB, AUD, JTI> {
             return Err(ClaimValidationError::Expired(*expiration));
         }
         if let Some(not_before) = &self.not_before
-            && now <= *not_before
+            && now < *not_before
         {
             return Err(ClaimValidationError::NotYetValid(*not_before));
         }
@@ -228,7 +294,7 @@ where
 /// and a set of custom claims, which can be any arbitrary key-value
 /// pairs seializable as JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
-pub struct Claims<C, ISS = String, SUB = String, AUD = String, JTI = String> {
+pub struct Claims<C, ISS = String, SUB = String, AUD = Audience, JTI = String> {
     /// Registered claims, which are enumerated specifically. See [RegisteredClaims].
     #[serde(default, flatten)]
     pub registered: RegisteredClaims<ISS, SUB, AUD, JTI>,
@@ -320,6 +386,58 @@ mod test {
     }
 
     #[test]
+    fn deserialize_standard_claims_with_array_audience() {
+        let registered: RegisteredClaims = serde_json::from_value(json!({
+            "iss": "issuer",
+            "aud": ["first", "second"],
+            "exp": 1681854879,
+        }))
+        .unwrap();
+
+        assert_eq!(
+            registered.audience,
+            Some(Audience::Many(vec!["first".into(), "second".into()]))
+        );
+        assert_eq!(
+            registered.expiration,
+            Some(jiff::Timestamp::from_second(1681854879).unwrap())
+        );
+    }
+
+    #[test]
+    fn deserialize_standard_claims_with_string_audience() {
+        let registered: RegisteredClaims = serde_json::from_value(json!({
+            "aud": "only",
+        }))
+        .unwrap();
+
+        assert_eq!(registered.audience, Some(Audience::One("only".into())));
+    }
+
+    #[test]
+    fn deserialize_claims_with_fractional_numeric_dates() {
+        let claims: Claims<CustomClaims> = serde_json::from_value(json!({
+            "exp": 1681854879.5,
+            "nbf": 1681854879,
+            "iat": 1681854878.25,
+            "foo": "bar",
+        }))
+        .unwrap();
+
+        let expiration = claims.registered.expiration.unwrap();
+        assert_eq!(expiration.as_second(), 1681854879);
+        assert_eq!(expiration.subsec_nanosecond(), 500_000_000);
+
+        let not_before = claims.registered.not_before.unwrap();
+        assert_eq!(not_before.as_second(), 1681854879);
+        assert_eq!(not_before.subsec_nanosecond(), 0);
+
+        let issued_at = claims.registered.issued_at.unwrap();
+        assert_eq!(issued_at.as_second(), 1681854878);
+        assert_eq!(issued_at.subsec_nanosecond(), 250_000_000);
+    }
+
+    #[test]
     fn validate_claim_exp() {
         let claims = RegisteredClaims::<()> {
             expiration: "2023-04-18T21:54:39Z".parse::<jiff::Timestamp>().ok(),
@@ -375,8 +493,8 @@ mod test {
                 .validate_timestamps_as_of(
                     "2023-04-18T21:54:39Z".parse::<jiff::Timestamp>().unwrap()
                 )
-                .is_err(),
-            "Claim not valid on boundary"
+                .is_ok(),
+            "Claim valid on boundary (nbf is inclusive)"
         );
 
         assert!(

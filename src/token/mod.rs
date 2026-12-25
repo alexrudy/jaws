@@ -503,7 +503,12 @@ specified by constraining the type of `key` when calling [`Token::sign`].
         P: Serialize,
         H: Serialize,
     {
-        let header = self.state.header.into_signed_header(algorithm)?;
+        let header = self
+            .state
+            .header
+            .into_signed_header(algorithm.identifier(), &|| {
+                crate::algorithms::TokenSigner::<S>::public_jwk(algorithm)
+            })?;
         let encoded_header = header.message()?;
         let encoded_payload = self.payload.serialized_value()?;
         let signature = algorithm
@@ -536,7 +541,12 @@ specified by constraining the type of `key` when calling [`Token::sign`].
         P: Serialize,
         H: Serialize,
     {
-        let header = self.state.header.into_signed_header(algorithm)?;
+        let header = self
+            .state
+            .header
+            .into_signed_header(algorithm.identifier(), &|| {
+                crate::algorithms::RandomizedTokenSigner::<S>::public_jwk(algorithm)
+            })?;
         let encoded_header = header.message()?;
         let encoded_payload = self.payload.serialized_value()?;
         let signature = algorithm

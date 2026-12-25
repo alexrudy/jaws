@@ -6,8 +6,8 @@ use crate::{
 };
 
 use super::{
-    DynJwkKeyType, IntoVerifyingKey, JWKSetVerifyError, JwkSet, KeyType, Parameters, SerializeJWK,
-    SerializePublicJWK, UnsupportedAlgorithmError, VerifyJWKSet,
+    DynJwkKeyType, IntoVerifyingKey, JWKSetVerifyError, JsonWebKey, JsonWebKeyError, JwkSet,
+    KeyType, Parameters, SerializeJWK, SerializePublicJWK, UnsupportedAlgorithmError, VerifyJWKSet,
 };
 
 /// Error when an algorithm is not allowed by the restricted key.
@@ -164,6 +164,11 @@ where
         }
 
         self.inner.try_sign_token(header, payload)
+    }
+
+    fn public_jwk(&self) -> Result<JsonWebKey, JsonWebKeyError> {
+        // The public half of a key is not an algorithm use, so it is not restricted.
+        self.inner.public_jwk()
     }
 }
 

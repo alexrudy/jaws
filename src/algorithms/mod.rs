@@ -77,7 +77,10 @@ pub use sha2::Sha384;
 #[cfg(any(feature = "hmac", feature = "rsa"))]
 pub use sha2::Sha512;
 
-use crate::key::{IntoSigningKey, IntoVerifyingKey, SerializePublicJWK, UnsupportedAlgorithmError};
+use crate::key::{
+    IntoSigningKey, IntoVerifyingKey, JsonWebKey, JsonWebKeyError, SerializePublicJWK,
+    UnsupportedAlgorithmError,
+};
 
 mod sig;
 
@@ -356,7 +359,7 @@ pub trait JsonWebAlgorithmDigest: JsonWebAlgorithm {
 /// This trait should be implemented by signing keys. It is not designed for direct
 /// use by end-users of the JAWS library, rather it is designed to be easily implemented
 /// by other [RustCrypto](https://github.com/RustCrypto) crates, such as [`rsa`] or [`ecdsa`].
-pub trait TokenSigner<S = SignatureBytes>: DynJsonWebAlgorithm + SerializePublicJWK
+pub trait TokenSigner<S = SignatureBytes>: DynJsonWebAlgorithm
 where
     S: SignatureEncoding,
 {
@@ -383,6 +386,16 @@ where
     /// This function will panic if the signature cannot be computed.
     fn sign_token(&self, header: &str, payload: &str) -> S {
         self.try_sign_token(header, payload).unwrap()
+    }
+
+    /// The public JWK of this signing key.
+    ///
+    /// This is used to render the `jwk` and thumbprint header fields when they are
+    /// derived from the key. Symmetric algorithms have no public half, so the default
+    /// implementation fails with [`JsonWebKeyError::NoPublicKey`]. Asymmetric
+    /// implementations override it to return the public key.
+    fn public_jwk(&self) -> Result<JsonWebKey, JsonWebKeyError> {
+        Err(JsonWebKeyError::NoPublicKey)
     }
 }
 
@@ -423,6 +436,10 @@ where
             Ok(())
         })
     }
+
+    fn public_jwk(&self) -> Result<JsonWebKey, JsonWebKeyError> {
+        self.to_public_jwk()
+    }
 }
 
 #[cfg(feature = "rand")]
@@ -432,8 +449,7 @@ where
 /// This trait should be implemented by signing keys. It is not designed for direct
 /// use by end-users of the JAWS library, rather it is designed to be easily implemented
 /// by other [RustCrypto](https://github.com/RustCrypto) crates, such as [`rsa`] or [`ecdsa`].
-pub trait RandomizedTokenSigner<S = SignatureBytes>:
-    DynJsonWebAlgorithm + SerializePublicJWK
+pub trait RandomizedTokenSigner<S = SignatureBytes>: DynJsonWebAlgorithm
 where
     S: SignatureEncoding,
 {
@@ -466,6 +482,16 @@ where
     /// This function will panic if the signature cannot be computed.
     fn sign_token(&self, header: &str, payload: &str, rng: &mut impl CryptoRng) -> S {
         self.try_sign_token(header, payload, rng).unwrap()
+    }
+
+    /// The public JWK of this signing key.
+    ///
+    /// This is used to render the `jwk` and thumbprint header fields when they are
+    /// derived from the key. Symmetric algorithms have no public half, so the default
+    /// implementation fails with [`JsonWebKeyError::NoPublicKey`]. Asymmetric
+    /// implementations override it to return the public key.
+    fn public_jwk(&self) -> Result<JsonWebKey, JsonWebKeyError> {
+        Err(JsonWebKeyError::NoPublicKey)
     }
 }
 

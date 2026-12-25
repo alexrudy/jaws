@@ -415,12 +415,28 @@ mod test {
     }
 
     #[test]
+    fn test_base64_signature_from_value() {
+        let data = Base64Signature::from(SignatureBytes::from(vec![1, 2, 3, 4]));
+        let value = serde_json::to_value(&data).unwrap();
+        let deserialized: Base64Signature<SignatureBytes> = serde_json::from_value(value).unwrap();
+        assert_eq!(deserialized, data);
+    }
+
+    #[test]
     fn test_base64_signature() {
         let data = Base64Signature::from(SignatureBytes::from(vec![1, 2, 3, 4]));
         let serialized = serde_json::to_string(&data).unwrap();
         assert_eq!(serialized, r#""AQIDBA""#);
         let deserialized: Base64Signature<SignatureBytes> =
             serde_json::from_str(&serialized).unwrap();
+        assert_eq!(deserialized, data);
+    }
+
+    #[test]
+    fn test_base64_json_from_value() {
+        let data = Base64JSON::from(json!({"foo": "bar"}));
+        let value = serde_json::to_value(&data).unwrap();
+        let deserialized: Base64JSON<Value> = serde_json::from_value(value).unwrap();
         assert_eq!(deserialized, data);
     }
 

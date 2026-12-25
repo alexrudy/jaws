@@ -53,6 +53,17 @@ pub trait HasSignature: MaybeSigned {
 
     /// Get a reference to the signature.
     fn signature(&self) -> &Self::Signature;
+
+    #[doc(hidden)]
+    /// The base64url-encoded header, exactly as it was signed or received.
+    ///
+    /// Rendering uses these bytes rather than re-serializing the header, so
+    /// the signed input is reproduced byte for byte.
+    fn encoded_header(&self) -> &Bytes;
+
+    #[doc(hidden)]
+    /// The base64url-encoded payload, exactly as it was signed or received.
+    fn encoded_payload(&self) -> &Bytes;
 }
 
 /// This JWS token has no attached signature
@@ -100,6 +111,16 @@ where
     pub(super) header: jose::Header<H, jose::SignedHeader>,
     pub(super) signature: Sig,
 
+    /// The base64url header that was signed. Re-serializing `header` would not
+    /// reproduce these bytes (key order and unknown fields may differ), so this is
+    /// what rendering and unverifying use.
+    #[serde(skip)]
+    pub(super) encoded_header: Bytes,
+
+    /// The base64url payload that was signed.
+    #[serde(skip)]
+    pub(super) encoded_payload: Bytes,
+
     #[serde(skip)]
     pub(super) _phantom_key: PhantomData<Alg>,
 }
@@ -113,6 +134,14 @@ where
 
     fn signature(&self) -> &Self::Signature {
         &self.signature
+    }
+
+    fn encoded_header(&self) -> &Bytes {
+        &self.encoded_header
+    }
+
+    fn encoded_payload(&self) -> &Bytes {
+        &self.encoded_payload
     }
 }
 
@@ -181,5 +210,13 @@ impl<H> HasSignature for Unverified<H> {
 
     fn signature(&self) -> &Self::Signature {
         &self.signature.0
+    }
+
+    fn encoded_header(&self) -> &Bytes {
+        &self.header.state.raw
+    }
+
+    fn encoded_payload(&self) -> &Bytes {
+        &self.payload
     }
 }

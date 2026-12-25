@@ -10,6 +10,8 @@
 
 use std::collections::BTreeMap;
 
+use bytes::Bytes;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha1::Sha1;
@@ -231,16 +233,12 @@ impl<H> Header<H, SignedHeader> {
     /// This will cause the header to "forget" what key and algorithm
     /// are used in the signature, rendering those values literally into
     /// the header.
-    pub(crate) fn into_rendered_header(self) -> Header<H, RenderedHeader>
-    where
-        H: Serialize,
-    {
-        let headers = Base64JSON(&self)
-            .serialized_bytes()
-            .expect("valid header value");
-
+    ///
+    /// `raw` must be the base64url header that was signed. It is kept as-is,
+    /// because re-serializing the header may change its bytes.
+    pub(crate) fn into_rendered_header(self, raw: Bytes) -> Header<H, RenderedHeader> {
         let state = RenderedHeader {
-            raw: headers,
+            raw,
             algorithm: *self.algorithm(),
             key: self.state.json_web_key,
             thumbprint: self.state.thumbprint,

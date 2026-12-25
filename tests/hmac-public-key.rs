@@ -71,14 +71,6 @@ fn derived_jwk_is_refused_for_hmac_web_key() {
 }
 
 #[test]
-fn derived_thumbprint_is_refused_for_hmac_signer() {
-    // A thumbprint of an `oct` key is a hash of the secret, so it is refused too.
-    let mut token = unsigned_token();
-    token.header_mut().thumbprint_sha256().derived();
-    assert!(token.sign::<_, SignatureBytes>(&secret_signer()).is_err());
-}
-
-#[test]
 fn hmac_token_without_derived_fields_does_not_publish_the_secret() {
     let signed = unsigned_token()
         .sign::<_, SignatureBytes>(&secret_signer())

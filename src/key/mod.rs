@@ -353,7 +353,11 @@ pub trait SerializePublicJWK: DynJwkKeyType {
     fn public_parameters(&self) -> Parameters;
 
     /// Serialize this key as a public JWK.
+    ///
+    /// Symmetric (`oct`) keys have no public form, so this fails for them
+    /// rather than returning the secret.
     fn to_public_jwk(&self) -> Result<JsonWebKey, JsonWebKeyError> {
+        check_has_public_form(self.key_type())?;
         Ok(JsonWebKey {
             key_type: self.key_type().to_string(),
             parameters: self.public_parameters(),
@@ -369,6 +373,16 @@ where
     fn public_parameters(&self) -> Parameters {
         self.verifying_key().parameters()
     }
+}
+
+/// A symmetric key is entirely secret, so it must never be published as a public JWK.
+fn check_has_public_form(key_type: KeyType) -> Result<(), JsonWebKeyError> {
+    if key_type == KeyType::Octet {
+        return Err(JsonWebKeyError::UnsupportedKeyType(
+            "oct (symmetric keys have no public JWK)".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Trait for keys which can be deserialized from a JWK.
@@ -422,6 +436,7 @@ where
     Key: SerializePublicJWK + ?Sized,
 {
     fn derive_from_key(key: &Key) -> Result<Self, JsonWebKeyError> {
+        check_has_public_form(key.key_type())?;
         Ok(JsonWebKey::build_public(key))
     }
 }
@@ -453,7 +468,22 @@ impl JsonWebKey {
     }
 
     /// Build a JWK from a public key.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `key` is symmetric (`oct`), since the result would contain the secret.
     pub fn build_public<K: SerializePublicJWK + ?Sized>(key: &K) -> Self {
+        assert!(
+            key.key_type() != KeyType::Octet,
+            "symmetric keys have no public JWK"
+        );
+        Self::from_public_parameters(key)
+    }
+
+    /// The members of [`JsonWebKey::build_public`], without the symmetric key check.
+    ///
+    /// Only for values which don't reveal the parameters, such as thumbprints.
+    fn from_public_parameters<K: SerializePublicJWK + ?Sized>(key: &K) -> Self {
         JsonWebKey {
             key_type: key.key_type().as_str().into(),
             parameters: key
@@ -629,7 +659,8 @@ where
     Digest: digest::Digest,
 {
     fn derive_from_key(key: &Key) -> Result<Thumbprint<Digest>, JsonWebKeyError> {
-        let jwk = JsonWebKey::derive_from_key(key)?;
+        // A thumbprint is a digest, so it can be derived from a symmetric key.
+        let jwk = JsonWebKey::from_public_parameters(key);
         Thumbprint::from_jwk(&jwk)
     }
 }

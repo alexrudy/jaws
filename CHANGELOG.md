@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## [2.1.3](https://github.com/alexrudy/jaws/compare/v2.1.2...v2.1.3) - 2026-12-25
+
+### Security
+
+- A header could publish an HMAC secret: deriving `jwk` from an HMAC signing key wrote the key itself into the token. Signing such a token now returns an error. If you sent tokens like this, replace the secret.
+- `to_public_jwk()` now returns an error for symmetric keys, and `JsonWebKey::build_public()` panics for them.
+- A malformed JWK Set could make the parser loop forever.
+
 ## [2.1.2](https://github.com/alexrudy/jaws/compare/v2.1.1...v2.1.2) - 2026-11-22
 
 ### Other

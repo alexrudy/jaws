@@ -76,13 +76,6 @@ where
             Payload::Empty => Ok("".to_owned()),
         }
     }
-
-    fn serialized_bytes(&self) -> Result<Bytes, serde_json::Error> {
-        match self {
-            Payload::Json(data) => data.serialized_bytes(),
-            Payload::Empty => Ok(Bytes::new()),
-        }
-    }
 }
 
 impl<P> Payload<P>
@@ -511,15 +504,18 @@ specified by constraining the type of `key` when calling [`Token::sign`].
         H: Serialize,
     {
         let header = self.state.header.into_signed_header(algorithm)?;
-        let payload = self.payload.serialized_value()?;
+        let encoded_header = header.message()?;
+        let encoded_payload = self.payload.serialized_value()?;
         let signature = algorithm
-            .try_sign_token(&header.message()?, &payload)
+            .try_sign_token(&encoded_header, &encoded_payload)
             .map_err(TokenSigningError::Signing)?;
         Ok(Token {
             payload: self.payload,
             state: Signed {
                 header,
                 signature,
+                encoded_header: encoded_header.into(),
+                encoded_payload: encoded_payload.into(),
                 _phantom_key: PhantomData,
             },
             fmt: self.fmt,
@@ -541,15 +537,18 @@ specified by constraining the type of `key` when calling [`Token::sign`].
         H: Serialize,
     {
         let header = self.state.header.into_signed_header(algorithm)?;
-        let payload = self.payload.serialized_value()?;
+        let encoded_header = header.message()?;
+        let encoded_payload = self.payload.serialized_value()?;
         let signature = algorithm
-            .try_sign_token(&header.message()?, &payload, rng)
+            .try_sign_token(&encoded_header, &encoded_payload, rng)
             .map_err(TokenSigningError::Signing)?;
         Ok(Token {
             payload: self.payload,
             state: Signed {
                 header,
                 signature,
+                encoded_header: encoded_header.into(),
+                encoded_payload: encoded_payload.into(),
                 _phantom_key: PhantomData,
             },
             fmt: self.fmt,
@@ -610,6 +609,8 @@ where
             }
         };
 
+        let encoded_header = self.state.header.state.raw.clone();
+        let encoded_payload = self.state.payload.clone();
         let header = self.state.header.into_signed_header::<A, S>(algorithm);
 
         Ok(Token {
@@ -617,6 +618,8 @@ where
             state: Signed {
                 header,
                 signature,
+                encoded_header,
+                encoded_payload,
                 _phantom_key: PhantomData,
             },
             fmt: self.fmt,
@@ -650,15 +653,14 @@ where
     /// This method consumes the token and returns a new one, which still includes the signature
     /// but which is no longer considered verified.
     pub fn unverify(self) -> Token<P, Unverified<H>, Fmt> {
-        let payload = self
-            .payload
-            .serialized_bytes()
-            .expect("valid payload bytes");
         Token {
             payload: self.payload,
             state: Unverified {
-                payload,
-                header: self.state.header.into_rendered_header(),
+                payload: self.state.encoded_payload,
+                header: self
+                    .state
+                    .header
+                    .into_rendered_header(self.state.encoded_header),
                 signature: Base64Signature(self.state.signature.to_bytes().as_ref().into()),
             },
             fmt: self.fmt,
@@ -799,6 +801,52 @@ pub enum TokenSigningError {
     /// wrong with your custom types.
     #[error("serializing: {0}")]
     Serialization(#[from] serde_json::Error),
+}
+
+#[cfg(all(test, feature = "hmac"))]
+mod test_signed_bytes {
+    use super::*;
+    use crate::algorithms::hmac::{Hmac, HmacKey};
+    use crate::algorithms::{SignatureBytes, TokenSigner as _};
+    use base64ct::Encoding;
+    use sha2::Sha256;
+
+    fn b64(data: &[u8]) -> String {
+        base64ct::Base64UrlUnpadded::encode_string(data)
+    }
+
+    /// A signed token whose header and payload are not in the form that
+    /// serde would produce: keys are unsorted and there are unknown fields.
+    /// Re-serializing it would change the signed input and break the signature.
+    #[test]
+    fn rendering_keeps_the_signed_bytes() {
+        let key: Hmac<Sha256> =
+            Hmac::new(HmacKey::from(b"0123456789abcdef0123456789abcdef".to_vec()));
+
+        let header = b64(br#"{"typ":"JWT","zzz":1,"alg":"HS256","aaa":[2]}"#);
+        let payload = b64(br#"{"sub":"alice","b":1,"a":2}"#);
+        let signature: SignatureBytes = key.try_sign_token(&header, &payload).unwrap();
+        let original = format!("{}.{}.{}", header, payload, b64(signature.as_ref()));
+
+        let parsed: Token<serde_json::Value, Unverified<serde_json::Value>> =
+            original.parse().unwrap();
+        let verified = parsed
+            .verify::<_, SignatureBytes>(&key)
+            .expect("signature over the original bytes must verify");
+
+        assert_eq!(verified.rendered().unwrap(), original);
+
+        let unverified = verified.unverify();
+        assert_eq!(unverified.rendered().unwrap(), original);
+        assert_eq!(
+            unverified
+                .verify::<_, SignatureBytes>(&key)
+                .unwrap()
+                .rendered()
+                .unwrap(),
+            original
+        );
+    }
 }
 
 #[cfg(all(test, feature = "rsa", feature = "claims"))]

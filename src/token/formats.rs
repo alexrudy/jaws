@@ -144,8 +144,8 @@ impl TokenFormat for Compact {
         <S as MaybeSigned>::Header: Serialize,
         <S as MaybeSigned>::HeaderState: HeaderState,
     {
-        let header = Base64JSON(&token.state.header()).serialized_value()?;
-        let payload = token.payload.serialized_value()?;
+        let header = String::from_utf8_lossy(token.state.encoded_header());
+        let payload = String::from_utf8_lossy(token.state.encoded_payload());
         let signature = Base64Signature(SignatureBytes::from(
             token.state.signature().to_bytes().as_ref(),
         ))
@@ -199,8 +199,8 @@ impl TokenFormat for Compact {
 }
 
 #[derive(Debug, Serialize)]
-struct FlatToken<'t, P, U> {
-    payload: &'t Payload<P>,
+struct FlatToken<'t, U> {
+    payload: String,
     protected: String,
     unprotected: &'t U,
     signature: String,
@@ -221,17 +221,14 @@ where
         <S as MaybeSigned>::Header: Serialize,
         <S as MaybeSigned>::HeaderState: HeaderState,
     {
-        let header = Base64JSON(token.state.header()).serialized_value()?;
-        let signature = Base64Signature(SignatureBytes::from(
-            token.state.signature().to_bytes().as_ref(),
-        ))
-        .serialized_value()?;
-
         let flat = FlatToken {
-            payload: &token.payload,
-            protected: header,
+            payload: String::from_utf8_lossy(token.state.encoded_payload()).into_owned(),
+            protected: String::from_utf8_lossy(token.state.encoded_header()).into_owned(),
             unprotected: &self.unprotected,
-            signature,
+            signature: Base64Signature(SignatureBytes::from(
+                token.state.signature().to_bytes().as_ref(),
+            ))
+            .serialized_value()?,
         };
 
         let data = serde_json::to_string(&flat)?;
@@ -281,9 +278,6 @@ where
     where
         Ser: ser::Serializer,
     {
-        let header = Base64JSON(self.state.header())
-            .serialized_value()
-            .map_err(ser::Error::custom)?;
         let signature = Base64Signature(SignatureBytes::from(
             self.state.signature().to_bytes().as_ref(),
         ))
@@ -291,8 +285,8 @@ where
         .map_err(ser::Error::custom)?;
 
         let flat = FlatToken {
-            payload: &self.payload,
-            protected: header,
+            payload: String::from_utf8_lossy(self.state.encoded_payload()).into_owned(),
+            protected: String::from_utf8_lossy(self.state.encoded_header()).into_owned(),
             unprotected: &self.fmt.unprotected,
             signature,
         };
@@ -302,8 +296,8 @@ where
 }
 
 #[derive(Debug, Serialize)]
-struct FlatSimpleToken<'t, P> {
-    payload: &'t Payload<P>,
+struct FlatSimpleToken {
+    payload: String,
     protected: String,
     signature: String,
 }
@@ -320,16 +314,13 @@ impl TokenFormat for Flat {
         <S as MaybeSigned>::Header: Serialize,
         <S as MaybeSigned>::HeaderState: HeaderState,
     {
-        let header = Base64JSON(token.state.header()).serialized_value()?;
-        let signature = Base64Signature(SignatureBytes::from(
-            token.state.signature().to_bytes().as_ref(),
-        ))
-        .serialized_value()?;
-
         let flat = FlatSimpleToken {
-            payload: &token.payload,
-            protected: header,
-            signature,
+            payload: String::from_utf8_lossy(token.state.encoded_payload()).into_owned(),
+            protected: String::from_utf8_lossy(token.state.encoded_header()).into_owned(),
+            signature: Base64Signature(SignatureBytes::from(
+                token.state.signature().to_bytes().as_ref(),
+            ))
+            .serialized_value()?,
         };
 
         let data = serde_json::to_string(&flat)?;
@@ -418,9 +409,6 @@ where
     where
         Ser: ser::Serializer,
     {
-        let header = Base64JSON(self.state.header())
-            .serialized_value()
-            .map_err(ser::Error::custom)?;
         let signature = Base64Signature(SignatureBytes::from(
             self.state.signature().to_bytes().as_ref(),
         ))
@@ -428,8 +416,8 @@ where
         .map_err(ser::Error::custom)?;
 
         let flat = FlatSimpleToken {
-            payload: &self.payload,
-            protected: header,
+            payload: String::from_utf8_lossy(self.state.encoded_payload()).into_owned(),
+            protected: String::from_utf8_lossy(self.state.encoded_header()).into_owned(),
             signature,
         };
 

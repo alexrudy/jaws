@@ -285,10 +285,6 @@ where
         let inner = serde_json::to_vec(&self.0)?;
         Ok(base64ct::Base64UrlUnpadded::encode_string(&inner))
     }
-
-    pub(crate) fn serialized_bytes(&self) -> Result<Bytes, serde_json::Error> {
-        self.serialized_value().map(Bytes::from)
-    }
 }
 
 pub(crate) struct ParsedBase64JSON<T> {

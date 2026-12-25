@@ -331,14 +331,24 @@ where
             where
                 A: serde::de::MapAccess<'de>,
             {
+                // Other members are allowed (RFC 7517 section 5), so every member is
+                // read to the end of the object. Each value must be consumed, even when
+                // it is ignored, or the map cannot advance to the next member. If
+                // `keys` appears more than once, the first one is used.
+                let mut keys = None;
                 while let Some(key) = map.next_key::<Cow<'de, str>>()? {
-                    if key == "keys" {
-                        let JWKSKeys(keys) = map.next_value()?;
-                        return Ok(JwkSet { keys });
+                    if key == "keys" && keys.is_none() {
+                        let JWKSKeys(parsed) = map.next_value()?;
+                        keys = Some(parsed);
+                    } else {
+                        map.next_value::<serde::de::IgnoredAny>()?;
                     }
                 }
 
-                Err(serde::de::Error::custom("JWKS must contain a 'keys' field"))
+                match keys {
+                    Some(keys) => Ok(JwkSet { keys }),
+                    None => Err(serde::de::Error::custom("JWKS must contain a 'keys' field")),
+                }
             }
         }
 
@@ -596,6 +606,24 @@ mod roundtrip_tests {
             parse_key_set_with_timeout(r#"{"keys":[1, [1], {"kty":"banana"}]}"#),
             Some(JwkSet::default())
         );
+    }
+
+    #[test]
+    fn key_set_ignores_other_members() {
+        // RFC 7517 section 5: other members may be present, and members that
+        // are not understood must be ignored.
+        let sources = [
+            r#"{"keys":[],"extra":true}"#,
+            r#"{"extra":true,"keys":[]}"#,
+            r#"{"extra":{"nested":[1,{"a":null}]},"keys":[],"more":"x"}"#,
+        ];
+        for source in sources {
+            assert_eq!(
+                serde_json::from_str::<JwkSet<PublicWebKey>>(source).unwrap(),
+                JwkSet::default(),
+                "source: {source}"
+            );
+        }
     }
 }
 

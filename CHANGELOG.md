@@ -2,43 +2,66 @@
 
 ## Unreleased
 
-### Removed
+## [3.0.0](https://github.com/alexrudy/jaws/compare/v2.1.2...v3.0.0) - 2026-12-25
 
-- The `ed25519` feature and the `EdDSA` variants of the web key enums. EdDSA was never implemented, and using these variants could panic.
-- The deprecated `Verified` alias. Use `Signed` instead.
+JAWS 3.0 fixes two security problems, follows the JOSE RFCs more closely, verifies tokens with JWK Sets, and adds post-quantum signatures. It has breaking changes. These notes compare it with 2.1.2.
 
-### Changed
+### Security
 
-- `ClaimValidationError` is now `#[non_exhaustive]`.
+- A header could publish an HMAC secret. Deriving `jwk` from an HMAC signing key wrote the key itself into the token. Deriving now fails for symmetric keys, as does `public_key()` on a symmetric JWK. If you sent such tokens, replace the secret.
+- A malformed JWK Set could make the parser loop forever.
 
-### Fixed
+### Breaking changes
 
-- Tokens are refused when their header has a `crit` parameter or a `b64` parameter, since JAWS implements no header extensions (RFC 7515 §4.1.11). Previously these were ignored, so a token with `"crit":["b64"],"b64":false` could verify.
-- Headers with an `x5c` certificate chain parse. Each certificate is kept as its DER bytes (`Certificate::new` and `Certificate::as_der`).
-- `x5t` and `x5t#S256` are no longer derived from the signing key, because the key does not provide the certificate they hash. The header holds a new `CertificateThumbprint`, which is separate from the RFC 7638 `Thumbprint` used for JWKs. `thumbprint()` and `thumbprint_sha256()` now take an `Option`, and `derived()` is gone for these fields. Set them with `Some(CertificateThumbprint::from_der(&der))`.
-- The flat JSON format (`FlatUnprotected`) reads and writes the unprotected header as the `header` member, as RFC 7515 §7.2.2 specifies. Previously it used `unprotected`, so standard flat tokens failed to parse with "missing header".
-- `Flat` discards an empty `header` member (`null` or `{}`) and refuses a non-empty one, rather than dropping data silently.
-- `FlatUnprotected` omits the `header` member when the unprotected header is empty, and accepts a token without one, as RFC 7515 §7.2.1 specifies.
-- `Token::unprotected()` returns the unprotected header of a parsed flat token.
+#### Tokens and headers
 
-## [3.0.0-rc2](https://github.com/alexrudy/jaws/compare/v3.0.0-rc1...v3.0.0-rc2) - 2026-12-08
+- `FlatUnprotected` reads and writes the unprotected header as `header` (RFC 7515 §7.2.2), not `unprotected`. The `unprotected` member written by 2.x is no longer read.
+- `Flat` refuses a token with a non-empty unprotected header instead of dropping it.
+- Verification refuses any token with a `crit` or `b64` header parameter, since JAWS implements no header extensions.
+- `x5t` and `x5t#S256` are certificate thumbprints, so they can no longer be derived from the signing key. Set them with `Some(CertificateThumbprint::from_der(&der))`.
+- `Certificate` now holds the DER bytes of a certificate.
+- `TokenVerifyingError` is now a struct that returns the unverified token along with a `TokenVerifyingErrorKind`.
+- Header accessor methods have new signatures, and the references they return live as long as the token's header.
+- The deprecated `Verified` alias is removed. Use `Signed`.
+
+#### Claims
+
+- Claims are behind the `claims` feature. It is on by default, so add it if you disable default features.
+- Timestamps use `jiff` instead of `chrono`.
+- The default `aud` type is `Audience`, which holds one string or several.
+
+#### Keys and signers
+
+- `TokenSigner` and `RandomizedTokenSigner` no longer require `SerializePublicJWK`. They have a `public_jwk()` method, which fails unless the implementation provides it.
+- The blanket `SerializePublicJWK` implementation for keypairs is replaced by implementations for each asymmetric key type.
+- `BuildFromKey` is replaced by `BuildFromPublicKey`.
+- The `key` field of `Restricted` is now `inner`.
+- The `ed25519` feature and the `EdDSA` web key variants are removed. EdDSA was never implemented.
+
+#### Build
+
+- JAWS uses the Rust 2024 edition and needs Rust 1.88 or newer.
 
 ### Added
 
-- Macro table for web keys
-- Post-quantum signatures with ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9964), including `AKP` JSON Web Keys, behind the new `ml-dsa` feature.
+- Verify tokens with a `JwkSet`: by key ID, by trying each suitable key, or by key ID with that as a fallback. This also works with a restricted key set.
+- ML-DSA-44, ML-DSA-65 and ML-DSA-87 signatures (RFC 9964), including `AKP` JSON Web Keys, behind the `ml-dsa` feature.
+- Timestamp validation for registered claims.
+- `Token::unprotected()` returns the unprotected header of a flat token.
 
-## [3.0.0-rc1](https://github.com/alexrudy/jaws/compare/v2.1.2...v3.0.0-rc1) - 2026-11-22
+### Changed
 
-- JWK Sets can validate tokens by ID, by guessing, or by ID with a guess fallback.
-- `Restrict<JWKSet<_>>` works as expected.
-- Header lifetimes are fixed to match the lifetime of the token.
-- Put registered claims behind the `claims` feature (on by default)
-- Use `jiff` for timestamp support in claims
+- `ClaimValidationError` is `#[non_exhaustive]`.
+- Crates re-exported in `jaws::crypto` may get incompatible upgrades in minor releases.
 
-### Other
+### Fixed
 
-- Rust Edition 2024
+- A parsed token keeps its signed bytes, so rendering it again no longer breaks the signature.
+- Headers with an `x5c` certificate chain parse.
+- JWK Sets with members other than `keys` parse.
+- Registered claims accept an array `aud` and fractional timestamps.
+- Base64 types and payloads deserialize from owned strings, for example with `serde_json::from_value`.
+- A flat token may omit the unprotected header, and an empty one is not written.
 
 ## [2.1.2](https://github.com/alexrudy/jaws/compare/v2.1.1...v2.1.2) - 2026-11-22
 
